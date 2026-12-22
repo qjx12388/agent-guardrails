@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -41,12 +42,15 @@ func main() {
 		srv.SetOrgBundle(*orgID, by, sb)
 	}
 
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("listen %s: %v", *addr, err)
+	}
 	httpSrv := &http.Server{
-		Addr:              *addr,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	fmt.Printf("aguard-team-server listening on http://%s (org=%s, billing=%s, token_markup_pct=%d)\n",
-		*addr, *orgID, teamdashboard.BillingModel, teamdashboard.TokenMarkupPct)
-	log.Fatal(httpSrv.ListenAndServe())
+		ln.Addr().String(), *orgID, teamdashboard.BillingModel, teamdashboard.TokenMarkupPct)
+	log.Fatal(httpSrv.Serve(ln))
 }

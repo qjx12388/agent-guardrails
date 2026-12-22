@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agent-guardrails/aguard/internal/config"
+	"github.com/agent-guardrails/aguard/internal/redact"
 )
 
 const cursorTaskLabel = "aguard: pre-turn snapshot"
@@ -72,7 +73,7 @@ func SetupCursor(opts Options) (*Result, error) {
 		}
 		out = append(out, '\n')
 		res.Action = "uninstalled"
-		res.Diff = string(out)
+		res.Diff = redact.Text(string(out))
 		if opts.DryRun {
 			return res, nil
 		}
@@ -100,7 +101,7 @@ func SetupCursor(opts Options) (*Result, error) {
 	}
 	out = append(out, '\n')
 	res.Action = "installed"
-	res.Diff = string(out)
+	res.Diff = redact.Text(string(out))
 	if opts.DryRun {
 		return res, nil
 	}

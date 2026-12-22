@@ -232,6 +232,30 @@ func ValidateSyncURL(raw string) (*url.URL, error) {
 	}
 }
 
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
+func loopbackBypassProxy(req *http.Request) (*url.URL, error) {
+	if req != nil && req.URL != nil && isLoopbackHost(req.URL.Hostname()) {
+		return nil, nil
+	}
+	return http.ProxyFromEnvironment(req)
+}
+
+func defaultHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: &http.Transport{Proxy: loopbackBypassProxy},
+	}
+}
+
 // PushPayload posts exact wire bytes to endpoint with optional Bearer token auth.
 func PushPayload(ctx context.Context, client *http.Client, endpoint, token string, wireBytes []byte) (int, error) {
 	u, err := ValidateSyncURL(endpoint)
@@ -242,7 +266,7 @@ func PushPayload(ctx context.Context, client *http.Client, endpoint, token strin
 		return 0, errors.New("refusing to send payload: secret detected by redact gate")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultHTTPClient()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(wireBytes))
 	if err != nil {
@@ -302,7 +326,7 @@ func PullBundle(ctx context.Context, client *http.Client, bundleURL, sigURL, pub
 	}
 
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultHTTPClient()
 	}
 	fetch := func(target string) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
@@ -436,7 +460,7 @@ func PostCanaryWebhook(ctx context.Context, client *http.Client, webhookURL, for
 		return nil, 0, err
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultHTTPClient()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(wire))
 	if err != nil {

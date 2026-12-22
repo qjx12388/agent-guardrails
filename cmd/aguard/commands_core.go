@@ -333,6 +333,8 @@ func printProxyExports(baseURL, sessID string, pid int) {
 	fmt.Printf("export GEMINI_API_BASE=%s/gemini\n", baseURL)
 	fmt.Printf("export GOOGLE_GEMINI_BASE_URL=%s/gemini\n", baseURL)
 	fmt.Printf("export AGUARD_SESSION_ID=%s\n", sessID)
+	fmt.Println(`export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"`)
+	fmt.Println(`export no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost,::1"`)
 }
 
 func splitHostPort(addr string) (string, string) {
@@ -386,7 +388,7 @@ func cmdProxyStatus(args []string) int {
 	data, err := os.ReadFile(cfg.ProxyStatePath())
 	if err != nil {
 		if *asJSON {
-			fmt.Println(`{"running":false}`)
+			fmt.Println(`{"schema_version":"1","running":false}`)
 		} else {
 			fmt.Println("aguard proxy: stopped")
 		}
@@ -397,7 +399,10 @@ func cmdProxyStatus(args []string) int {
 		return 1
 	}
 	alive := false
-	client := &http.Client{Timeout: 1 * time.Second}
+	client := &http.Client{
+		Timeout:   1 * time.Second,
+		Transport: &http.Transport{Proxy: nil},
+	}
 	if resp, err := client.Get(st.BaseURL + "/_aguard/health"); err == nil {
 		_ = resp.Body.Close()
 		alive = resp.StatusCode == 200

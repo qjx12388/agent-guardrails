@@ -162,3 +162,62 @@ func TestSetupCursorWithTask(t *testing.T) {
 		t.Fatalf("task not removed:\n%s", after)
 	}
 }
+
+func TestSetupDryRunRedactsSecrets(t *testing.T) {
+	home := t.TempDir()
+	claudeDir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	secret := "sk-ant-api03-localRegressionSecretToken1234567890"
+	settingsPath := filepath.Join(claudeDir, "settings.json")
+	orig := "{\n  \"env\": {\n    \"ANTHROPIC_AUTH_TOKEN\": \"" + secret + "\"\n  }\n}\n"
+	if err := os.WriteFile(settingsPath, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dr, err := SetupClaudeCode(Options{Scope: "user", HomeDir: home, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(dr.Diff, secret) {
+		t.Fatalf("dry-run diff leaked raw secret:\n%s", dr.Diff)
+	}
+	if !strings.Contains(dr.Diff, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker in dry-run diff:\n%s", dr.Diff)
+	}
+
+	// Real install must preserve the secret intact on disk while still redacting res.Diff.
+	r1, err := SetupClaudeCode(Options{Scope: "user", HomeDir: home})
+	if err != nil || r1.Action != "installed" {
+		t.Fatalf("install failed: %+v err=%v", r1, err)
+	}
+	if strings.Contains(r1.Diff, secret) {
+		t.Fatalf("install result diff leaked raw secret:\n%s", r1.Diff)
+	}
+	onDisk, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(onDisk), secret) {
+		t.Fatal("install corrupted original ANTHROPIC_AUTH_TOKEN on disk")
+	}
+
+	// Uninstall dry-run on codex must also redact secrets in shell rc preview.
+	rcPath := filepath.Join(home, ".zshrc")
+	rcSecret := "sk-proj-localShellSecretValue0987654321abcdefgh"
+	rcOrig := "export OPENAI_API_KEY=" + rcSecret + "\n"
+	if err := os.WriteFile(rcPath, []byte(rcOrig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetupCodex(Options{Shell: "zsh", HomeDir: home}); err != nil {
+		t.Fatal(err)
+	}
+	ru, err := SetupCodex(Options{Shell: "zsh", HomeDir: home, Uninstall: true, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(ru.Diff, rcSecret) {
+		t.Fatalf("codex uninstall dry-run leaked raw secret:\n%s", ru.Diff)
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/agent-guardrails/aguard/internal/config"
 	"github.com/agent-guardrails/aguard/internal/pricing"
+	"github.com/agent-guardrails/aguard/internal/redact"
 )
 
 const (
@@ -112,7 +113,7 @@ func SetupCodex(opts Options) (*Result, error) {
 		}
 		updated := prefix + suffix
 		res.Action = "uninstalled"
-		res.Diff = updated
+		res.Diff = redact.Text(updated)
 		if opts.DryRun {
 			return res, nil
 		}

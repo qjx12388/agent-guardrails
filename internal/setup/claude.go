@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agent-guardrails/aguard/internal/config"
+	"github.com/agent-guardrails/aguard/internal/redact"
 )
 
 // SetupClaudeCode idempotently installs or removes the aguard pre-turn UserPromptSubmit hook
@@ -69,7 +70,7 @@ func SetupClaudeCode(opts Options) (*Result, error) {
 		}
 		out = append(out, '\n')
 		res.Action = "uninstalled"
-		res.Diff = string(out)
+		res.Diff = redact.Text(string(out))
 		if opts.DryRun {
 			return res, nil
 		}
@@ -97,7 +98,7 @@ func SetupClaudeCode(opts Options) (*Result, error) {
 	}
 	out = append(out, '\n')
 	res.Action = "installed"
-	res.Diff = string(out)
+	res.Diff = redact.Text(string(out))
 	res.Notes = append(res.Notes, fmt.Sprintf("registered UserPromptSubmit hook: %s", PreTurnCommand))
 	if opts.DryRun {
 		return res, nil
