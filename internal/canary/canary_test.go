@@ -43,8 +43,8 @@ func TestSchemaMigrationV2AndCanaryCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != 2 {
-		t.Fatalf("schema version = %d, want 2", v)
+	if v < 2 {
+		t.Fatalf("schema version = %d, want >= 2", v)
 	}
 	run := store.CanaryRun{
 		ID:          "can_TEST0001",

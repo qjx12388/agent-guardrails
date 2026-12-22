@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -275,16 +276,33 @@ func cmdLogs(args []string) int {
 func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "output JSON")
+	checkMCP := fs.Bool("check-mcp", false, "opt-in: probe mcp_servers listed in config.yaml / .aguard.yaml")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
+	healthy, checks := collectDoctor(*checkMCP)
+	if *asJSON {
+		b, _ := json.MarshalIndent(map[string]any{"healthy": healthy, "checks": checks}, "", "  ")
+		fmt.Println(string(b))
+		if !healthy {
+			return 1
+		}
+		return 0
+	}
+	printDoctorSummary(healthy, checks)
+	if !healthy {
+		return 1
+	}
+	return 0
+}
+
+func collectDoctor(checkMCP bool) (bool, map[string]any) {
 	cwd, _ := os.Getwd()
 	repoRoot, _ := snapshot.DetectRepoRoot(cwd)
 	home, err := config.Home()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "aguard doctor: %v\n", err)
-		return 1
+		return false, map[string]any{"home": map[string]any{"ok": false, "error": err.Error()}}
 	}
 	cfg, warnings, cfgErr := config.Load(repoRoot)
 	if cfg == nil {
@@ -334,25 +352,8 @@ func cmdDoctor(args []string) int {
 	}
 	checks["loopback_bind"] = map[string]any{"ok": loopOK}
 
-	// 5. Pricing table age.
-	tbl, pErr := pricing.LoadFile(cfg.PricingPath())
-	if pErr != nil {
-		checks["pricing"] = map[string]any{"ok": false, "error": pErr.Error()}
-		healthy = false
-	} else {
-		ageDays, _ := tbl.AgeDays(time.Now().UTC())
-		checks["pricing"] = map[string]any{
-			"ok":             true,
-			"version":        tbl.Version,
-			"effective_date": tbl.EffectiveDate,
-			"source":         tbl.SourcePath,
-			"age_days":       ageDays,
-			"stale_warning":  ageDays > 45,
-			"models":         len(tbl.Models),
-		}
-	}
-
-	// 6. SQLite WAL health check.
+	// 5. SQLite WAL health check (also read pricing provenance metadata if initialized).
+	var activePV *store.PricingVersion
 	if _, err := os.Stat(cfg.DBPath()); err == nil {
 		st, err := store.Open(cfg.DBPath())
 		if err != nil {
@@ -360,11 +361,43 @@ func cmdDoctor(args []string) int {
 			healthy = false
 		} else {
 			jm, _ := st.JournalMode()
+			sv, _ := st.SchemaVersion()
+			if pvs, perr := st.ListPricingVersions(); perr == nil && len(pvs) > 0 {
+				pv := pvs[0]
+				activePV = &pv
+			}
 			_ = st.Close()
-			checks["sqlite"] = map[string]any{"ok": true, "path": cfg.DBPath(), "journal_mode": jm}
+			checks["sqlite"] = map[string]any{"ok": true, "path": cfg.DBPath(), "journal_mode": jm, "schema_version": sv}
 		}
 	} else {
 		checks["sqlite"] = map[string]any{"ok": true, "path": cfg.DBPath(), "status": "not_initialized"}
+	}
+
+	// 6. Pricing table age & signature metadata.
+	tbl, pErr := pricing.LoadFile(cfg.PricingPath())
+	if pErr != nil {
+		checks["pricing"] = map[string]any{"ok": false, "error": pErr.Error()}
+		healthy = false
+	} else {
+		ageDays, _ := tbl.AgeDays(time.Now().UTC())
+		pm := map[string]any{
+			"ok":             true,
+			"version":        tbl.Version,
+			"effective_date": tbl.EffectiveDate,
+			"source":         tbl.SourcePath,
+			"age_days":       ageDays,
+			"stale_warning":  ageDays > 45,
+			"models":         len(tbl.Models),
+			"sig_verified":   false,
+			"key_id":         "",
+			"sha256":         "",
+		}
+		if activePV != nil && activePV.Version == tbl.Version {
+			pm["sig_verified"] = activePV.SigVerified
+			pm["key_id"] = activePV.KeyID
+			pm["sha256"] = activePV.SHA256
+		}
+		checks["pricing"] = pm
 	}
 
 	// 7. Known coding-agent binary detection & base URL env note.
@@ -375,34 +408,84 @@ func cmdDoctor(args []string) int {
 		}
 	}
 	checks["agents"] = map[string]any{
-		"detected": detected,
+		"detected":          detected,
 		"env_override_note": "aguard meters API-key traffic via OPENAI_BASE_URL, ANTHROPIC_BASE_URL, GEMINI_API_BASE / GOOGLE_GEMINI_BASE_URL; closed bundled-subscription apps may bypass *_BASE_URL",
 	}
 
-	if *asJSON {
-		b, _ := json.MarshalIndent(map[string]any{"healthy": healthy, "checks": checks}, "", "  ")
-		fmt.Println(string(b))
-		if !healthy {
-			return 1
+	// 8. Opt-in MCP probes (never runs unless --check-mcp explicitly passed).
+	if checkMCP {
+		results := make([]*diagnostics.MCPProbeResult, 0, len(cfg.MCPServers))
+		for _, srv := range cfg.MCPServers {
+			var headers []string
+			for k, v := range srv.Headers {
+				headers = append(headers, k+": "+v)
+			}
+			var to time.Duration
+			if srv.Timeout != "" {
+				to, _ = time.ParseDuration(srv.Timeout)
+			}
+			pr := diagnostics.ProbeMCP(context.Background(), diagnostics.MCPProbeOptions{
+				Name:    srv.Name,
+				Stdio:   srv.Stdio,
+				URL:     srv.URL,
+				Headers: headers,
+				Timeout: to,
+			})
+			if !pr.OK {
+				healthy = false
+			}
+			results = append(results, pr)
 		}
-		return 0
+		checks["mcp"] = map[string]any{"checked": true, "servers": results}
+	}
+
+	return healthy, checks
+}
+
+func printDoctorSummary(healthy bool, checks map[string]any) {
+	home, _ := config.Home()
+	homePerm := ""
+	homeOK := false
+	if pm, ok := checks["permissions"].(map[string]any); ok {
+		home, _ = pm["home"].(string)
+		homePerm, _ = pm["mode"].(string)
+		homeOK, _ = pm["ok"].(bool)
+	}
+	var cowBackend, fsType any
+	var sameVol any
+	if cm, ok := checks["cow"].(map[string]any); ok {
+		cowBackend, fsType, sameVol = cm["backend"], cm["fs_type"], cm["same_volume"]
+	}
+	var loopOK, cfgHost any
+	if lm, ok := checks["loopback_bind"].(map[string]any); ok {
+		loopOK = lm["ok"]
+	}
+	if cfgm, ok := checks["config"].(map[string]any); ok {
+		cfgHost = cfgm["host"]
 	}
 
 	fmt.Printf("aguard doctor (healthy=%v)\n", healthy)
 	fmt.Printf("  home         : %s (mode=%s, ok=%v)\n", home, homePerm, homeOK)
 	fmt.Printf("  cow_backend  : %s (fs=%s, same_volume=%v)\n", cowBackend, fsType, sameVol)
-	fmt.Printf("  loopback     : ok=%v (host=%s)\n", loopOK, cfg.Host)
+	fmt.Printf("  loopback     : ok=%v (host=%v)\n", loopOK, cfgHost)
 	if pm, ok := checks["pricing"].(map[string]any); ok && pm["ok"] == true {
-		fmt.Printf("  pricing      : v=%s effective=%s age=%dd models=%d stale=%v\n",
-			pm["version"], pm["effective_date"], pm["age_days"], pm["models"], pm["stale_warning"])
+		fmt.Printf("  pricing      : v=%s effective=%s age=%dd models=%d stale=%v sig_verified=%v key_id=%s\n",
+			pm["version"], pm["effective_date"], pm["age_days"], pm["models"], pm["stale_warning"],
+			pm["sig_verified"], pm["key_id"])
 	}
 	if sm, ok := checks["sqlite"].(map[string]any); ok {
-		fmt.Printf("  sqlite       : ok=%v journal=%v\n", sm["ok"], sm["journal_mode"])
+		fmt.Printf("  sqlite       : ok=%v journal=%v schema=v%v\n", sm["ok"], sm["journal_mode"], sm["schema_version"])
 	}
-	fmt.Printf("  agents_found : %v\n", detected)
+	if am, ok := checks["agents"].(map[string]any); ok {
+		fmt.Printf("  agents_found : %v\n", am["detected"])
+	}
+	if mm, ok := checks["mcp"].(map[string]any); ok {
+		if srvs, ok := mm["servers"].([]*diagnostics.MCPProbeResult); ok {
+			fmt.Printf("  mcp_probes   : %d checked\n", len(srvs))
+			for _, pr := range srvs {
+				fmt.Printf("    - %s (%s): ok=%v target=%s pattern=%s\n", pr.Name, pr.Mode, pr.OK, pr.Target, pr.MatchedPattern)
+			}
+		}
+	}
 	fmt.Printf("  note         : closed subscription apps may bypass *_BASE_URL (use `aguard audit` for CSV exports)\n")
-	if !healthy {
-		return 1
-	}
-	return 0
 }

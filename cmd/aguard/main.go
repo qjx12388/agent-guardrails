@@ -12,7 +12,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
-const version = "0.2.0"
+var version = "0.3.0-dev"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
@@ -63,6 +63,10 @@ func runCLI(args []string) int {
 		return cmdPricing(rest)
 	case "hooks":
 		return cmdHooks(rest)
+	case "setup":
+		return cmdSetup(rest)
+	case "mcp":
+		return cmdMCP(rest)
 	default:
 		fmt.Fprintf(os.Stderr, "aguard: unknown command %q\n\n", cmd)
 		printUsage()
@@ -71,13 +75,14 @@ func runCLI(args []string) int {
 }
 
 func printUsage() {
-	fmt.Fprint(os.Stderr, `aguard — local-first AI coding-agent spend firewall & CoW /undo wrapper (v0.2.0)
+	fmt.Fprintf(os.Stderr, `aguard — local-first AI coding-agent spend firewall & CoW /undo wrapper (v%s)
 
 Usage:
   aguard init [--with-ignore]
+  aguard setup claude-code|codex|cursor [--scope user|project] [--shell zsh|bash] [--port N] [--with-task] [--dry-run] [--uninstall]
   aguard proxy start|stop|status [flags]
   aguard run [flags] -- <cmd> [args...]
-  aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|cas>] [--keep]
+  aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|cas>] [--workers N] [--no-stat-cache] [--keep]
   aguard spend [--today | --session <id> | --since <dur>] [--json]
   aguard audit --input <csv|json|session:id|ledger> [--provider <p>] [--format table|json|markdown] [flags]
   aguard history [--limit N] [--all] [--repo <path>] [--json]
@@ -85,13 +90,15 @@ Usage:
   aguard undo [snapshot-id] [--dry-run] [--path <glob>] [--yes] [--repo <path>]
   aguard gc [--apply] [--json]
   aguard logs [--session <id>] [--errors-only] [--component <c>] [--tail] [--json]
-  aguard doctor [--json]
+  aguard doctor [--check-mcp] [--json]
+  aguard mcp probe (--stdio <cmd> | --url <http(s)://...>) [--header 'Name: Value'] [--probe-oauth] [--timeout 10s] [--json]
   aguard canary run [-f aguard-canary.yaml] [--format table|json|junit|md] [--budget-max-usd <usd>]
   aguard canary diff <run1> <run2> [--format table|json|md]
   aguard canary list [--limit N] [--json]
   aguard pricing show [--json]
-  aguard pricing update (--file <path> | --url <https-url>)
+  aguard pricing update (--file <path> | --url <https-url>) [--verify-sig] [--sig-file <path>] [--sig-url <https-url>] [--pubkey <key_id:base64>]
   aguard hooks print [--tool claude-code|codex|cursor|all]
+  aguard version
 
 Exit codes:
   0   success
@@ -99,7 +106,7 @@ Exit codes:
   2   invalid arguments or insecure configuration (e.g. non-loopback host)
   42  spend circuit breaker tripped
   43  runaway loop detector tripped
-`)
+`, version)
 }
 
 type runtimeEnv struct {

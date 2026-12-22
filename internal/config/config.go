@@ -34,6 +34,15 @@ const (
 	DefaultAbortGraceS        = 2
 )
 
+// MCPServerConfig defines an optional opt-in MCP probe target for `aguard doctor --check-mcp`.
+type MCPServerConfig struct {
+	Name    string            `yaml:"name"`
+	Stdio   string            `yaml:"stdio,omitempty"`
+	URL     string            `yaml:"url,omitempty"`
+	Headers map[string]string `yaml:"headers,omitempty"`
+	Timeout string            `yaml:"timeout,omitempty"`
+}
+
 // Config holds effective runtime settings after merging defaults, global config,
 // and non-widening repo-local .aguard.yaml.
 type Config struct {
@@ -64,14 +73,16 @@ type Config struct {
 	AbortGraceS               int    `yaml:"abort_grace_s"`
 	RedactArgs                *bool  `yaml:"redact_args,omitempty"`
 
-	CowBackend          string   `yaml:"cow_backend"`
-	MaxFiles            int      `yaml:"max_files"`
-	MaxRepoMB           int64    `yaml:"max_repo_mb"`
-	Exclude             []string `yaml:"exclude,omitempty"`
-	RetentionDays       int      `yaml:"retention_days"`
-	MaxSnapshotsPerRepo int      `yaml:"max_snapshots_per_repo"`
-	MaxStorageMB        int64    `yaml:"max_storage_mb"`
-	MaxLogDays          int      `yaml:"max_log_days"`
+	CowBackend          string            `yaml:"cow_backend"`
+	SnapshotWorkers     int               `yaml:"snapshot_workers"`
+	MaxFiles            int               `yaml:"max_files"`
+	MaxRepoMB           int64             `yaml:"max_repo_mb"`
+	Exclude             []string          `yaml:"exclude,omitempty"`
+	RetentionDays       int               `yaml:"retention_days"`
+	MaxSnapshotsPerRepo int               `yaml:"max_snapshots_per_repo"`
+	MaxStorageMB        int64             `yaml:"max_storage_mb"`
+	MaxLogDays          int               `yaml:"max_log_days"`
+	MCPServers          []MCPServerConfig `yaml:"mcp_servers,omitempty"`
 
 	// Derived exact nanodollar caps (populated by Finalize).
 	MaxPromptND  int64 `yaml:"-"`
@@ -333,6 +344,9 @@ func mergeYAML(cfg *Config, data []byte) error {
 	if raw.CowBackend != "" {
 		cfg.CowBackend = strings.ToLower(raw.CowBackend)
 	}
+	if raw.SnapshotWorkers > 0 {
+		cfg.SnapshotWorkers = raw.SnapshotWorkers
+	}
 	if raw.MaxFiles > 0 {
 		cfg.MaxFiles = raw.MaxFiles
 	}
@@ -353,6 +367,9 @@ func mergeYAML(cfg *Config, data []byte) error {
 	}
 	if raw.MaxLogDays > 0 {
 		cfg.MaxLogDays = raw.MaxLogDays
+	}
+	if len(raw.MCPServers) > 0 {
+		cfg.MCPServers = append(cfg.MCPServers, raw.MCPServers...)
 	}
 	return nil
 }
@@ -432,6 +449,9 @@ func applyRepoConfig(global *Config, data []byte, path string) ([]string, error)
 	}
 	if raw.MaxRepoMB > 0 && raw.MaxRepoMB < global.MaxRepoMB {
 		global.MaxRepoMB = raw.MaxRepoMB
+	}
+	if len(raw.MCPServers) > 0 {
+		global.MCPServers = append(global.MCPServers, raw.MCPServers...)
 	}
 	return warnings, nil
 }

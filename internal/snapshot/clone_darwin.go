@@ -53,6 +53,18 @@ func DetectNativeCoW(srcDir, dstDir string) (backend string, sameVol bool, fsTyp
 	return BackendCAS, sameVol, fsType, nil
 }
 
+// cloneDirCoW atomically clones an entire APFS directory subtree in a single clonefile(2) syscall.
+// On APFS, clonefile(2) preserves symlinks verbatim without dereferencing them.
+func cloneDirCoW(src, dst string) error {
+	return unix.Clonefile(src, dst, 0)
+}
+
+// cloneFileCoWNew clones src to a brand-new dst path using APFS clonefile(2),
+// skipping redundant unlink and chmod syscalls because clonefile preserves mode.
+func cloneFileCoWNew(src, dst string, _ os.FileMode) error {
+	return unix.Clonefile(src, dst, 0)
+}
+
 // cloneFileCoW clones src to dst using APFS clonefile(2).
 func cloneFileCoW(src, dst string, mode os.FileMode) error {
 	_ = os.Remove(dst)

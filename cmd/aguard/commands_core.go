@@ -459,6 +459,8 @@ func cmdRun(args []string) int {
 	noKill := fs.Bool("no-kill-on-trip", false, "return HTTP 429 only without killing child process group")
 	abortGrace := fs.Duration("abort-grace", 0, "grace period before SIGTERM/SIGKILL on trip (default 2s)")
 	cowBackend := fs.String("cow-backend", "", "snapshot backend: auto|apfs_clonefile|reflink|cas")
+	workers := fs.Int("workers", 0, "parallel snapshot worker count (0 = auto)")
+	noStatCache := fs.Bool("no-stat-cache", false, "force full SHA-256 re-hash on snapshots")
 	snapshotMode := fs.String("snapshot-mode", "run", "snapshot mode: run|interval")
 	snapshotInterval := fs.Duration("snapshot-interval", 60*time.Second, "checkpoint interval for --snapshot-mode=interval")
 	allowUnsafe := fs.Bool("allow-unsafe-root", false, "allow snapshotting / or $HOME")
@@ -506,6 +508,9 @@ func cmdRun(args []string) int {
 	if *cowBackend != "" {
 		env.cfg.CowBackend = strings.ToLower(*cowBackend)
 	}
+	if *workers > 0 {
+		env.cfg.SnapshotWorkers = *workers
+	}
 	if err := env.cfg.Finalize(); err != nil {
 		fmt.Fprintf(os.Stderr, "aguard run: %v\n", err)
 		return 2
@@ -543,6 +548,8 @@ func cmdRun(args []string) int {
 			AllowUnsafeRoot: *allowUnsafe,
 			MaxFiles:        env.cfg.MaxFiles,
 			MaxRepoMB:       env.cfg.MaxRepoMB,
+			Workers:         env.cfg.SnapshotWorkers,
+			NoStatCache:     *noStatCache,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "aguard run: pre-run snapshot failed: %v\n", err)
@@ -715,6 +722,7 @@ func cmdRun(args []string) int {
 						SessionID: sessID, Trigger: "interval", RequestedCoW: env.cfg.CowBackend,
 						Exclude: env.cfg.Exclude, IncludeGit: *includeGit,
 						AllowUnsafeRoot: *allowUnsafe, MaxFiles: env.cfg.MaxFiles, MaxRepoMB: env.cfg.MaxRepoMB,
+						Workers: env.cfg.SnapshotWorkers, NoStatCache: *noStatCache,
 					})
 					if err != nil {
 						continue

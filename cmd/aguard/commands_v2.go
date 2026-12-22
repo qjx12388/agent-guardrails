@@ -295,12 +295,22 @@ func cmdPricingUpdate(args []string) int {
 	fs := flag.NewFlagSet("pricing update", flag.ContinueOnError)
 	filePath := fs.String("file", "", "local pricing YAML file path")
 	urlStr := fs.String("url", "", "opt-in HTTPS URL to fetch pricing YAML")
+	verifySig := fs.Bool("verify-sig", false, "verify detached Ed25519 signature (<file|url>.sig)")
+	sigFile := fs.String("sig-file", "", "detached signature file override")
+	sigURL := fs.String("sig-url", "", "detached signature HTTPS URL override")
+	pubKey := fs.String("pubkey", "", "public key override (<key_id>:<base64>)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if (*filePath == "" && *urlStr == "") || (*filePath != "" && *urlStr != "") {
-		fmt.Fprintln(os.Stderr, "usage: aguard pricing update (--file <path> | --url <https-url>)")
+		fmt.Fprintln(os.Stderr, "usage: aguard pricing update (--file <path> | --url <https-url>) [--verify-sig] [--sig-file <path>] [--sig-url <https-url>] [--pubkey <key_id:base64>]")
 		return 2
+	}
+	if *sigURL != "" {
+		if _, vErr := pricing.ValidateHTTPSURL(*sigURL); vErr != nil {
+			fmt.Fprintf(os.Stderr, "aguard pricing update: %v\n", vErr)
+			return 2
+		}
 	}
 
 	env, code := openRuntime("")
@@ -309,14 +319,21 @@ func cmdPricingUpdate(args []string) int {
 	}
 	defer env.store.Close()
 
+	opts := pricing.UpdateOptions{
+		VerifySig:      *verifySig,
+		SigFile:        *sigFile,
+		SigURL:         *sigURL,
+		PubKeyOverride: *pubKey,
+	}
+
 	var (
-		tbl    *pricing.Table
+		meta   *pricing.UpdateMeta
 		source string
 		err    error
 	)
 	if *filePath != "" {
 		source = *filePath
-		tbl, _, err = pricing.UpdateFromFile(*filePath, env.cfg.PricingPath())
+		meta, err = pricing.UpdateFromFileVerified(*filePath, env.cfg.PricingPath(), opts)
 	} else {
 		source = *urlStr
 		if _, vErr := pricing.ValidateHTTPSURL(*urlStr); vErr != nil {
@@ -325,18 +342,18 @@ func cmdPricingUpdate(args []string) int {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		tbl, _, err = pricing.UpdateFromURL(ctx, *urlStr, env.cfg.PricingPath(), nil)
+		meta, err = pricing.UpdateFromURLVerified(ctx, *urlStr, env.cfg.PricingPath(), opts)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "aguard pricing update: %v\n", err)
 		return 1
 	}
-	if err := env.store.RecordPricingVersion(tbl.Version, tbl.EffectiveDate, source); err != nil {
+	if err := env.store.RecordPricingVersionVerified(meta.Table.Version, meta.Table.EffectiveDate, source, meta.SigVerified, meta.KeyID, meta.SHA256); err != nil {
 		fmt.Fprintf(os.Stderr, "aguard pricing update: record version: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Updated pricing table: version=%s effective=%s models=%d path=%s\n",
-		tbl.Version, tbl.EffectiveDate, len(tbl.Models), env.cfg.PricingPath())
+	fmt.Printf("Updated pricing table: version=%s effective=%s models=%d sig_verified=%v key_id=%s path=%s\n",
+		meta.Table.Version, meta.Table.EffectiveDate, len(meta.Table.Models), meta.SigVerified, meta.KeyID, env.cfg.PricingPath())
 	return 0
 }
 

@@ -52,6 +52,9 @@ type PricingVersion struct {
 	EffectiveDate string `json:"effective_date"`
 	SourcePath    string `json:"source_path"`
 	LoadedAt      string `json:"loaded_at"`
+	SigVerified   bool   `json:"sig_verified"`
+	KeyID         string `json:"key_id,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
 }
 
 func (s *Store) migrateV2() error {
@@ -301,7 +304,7 @@ func (s *Store) ListCanaryRuns(limit int) ([]CanaryRun, error) {
 // ListPricingVersions returns recorded pricing versions newest first.
 func (s *Store) ListPricingVersions() ([]PricingVersion, error) {
 	rows, err := s.db.Query(
-		`SELECT version, effective_date, source_path, loaded_at
+		`SELECT version, effective_date, source_path, loaded_at, sig_verified, key_id, sha256
 		 FROM pricing_versions ORDER BY loaded_at DESC`,
 	)
 	if err != nil {
@@ -311,9 +314,11 @@ func (s *Store) ListPricingVersions() ([]PricingVersion, error) {
 	var out []PricingVersion
 	for rows.Next() {
 		var pv PricingVersion
-		if err := rows.Scan(&pv.Version, &pv.EffectiveDate, &pv.SourcePath, &pv.LoadedAt); err != nil {
+		var sigInt int
+		if err := rows.Scan(&pv.Version, &pv.EffectiveDate, &pv.SourcePath, &pv.LoadedAt, &sigInt, &pv.KeyID, &pv.SHA256); err != nil {
 			return nil, err
 		}
+		pv.SigVerified = sigInt == 1
 		out = append(out, pv)
 	}
 	return out, rows.Err()

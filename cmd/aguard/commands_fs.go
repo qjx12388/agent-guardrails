@@ -22,6 +22,8 @@ func cmdSnapshot(args []string) int {
 	label := fs.String("label", "manual", "snapshot trigger/label (e.g. pre-turn, manual)")
 	repoFlag := fs.String("repo", "", "repository path (default current dir / git root)")
 	cow := fs.String("cow-backend", "", "auto|apfs_clonefile|reflink|cas")
+	workers := fs.Int("workers", 0, "parallel snapshot worker count (0 = auto)")
+	noStatCache := fs.Bool("no-stat-cache", false, "force full SHA-256 re-hash on every file")
 	keep := fs.Bool("keep", false, "mark snapshot exempt from gc")
 	includeGit := fs.Bool("include-git", false, "include .git metadata")
 	allowUnsafe := fs.Bool("allow-unsafe-root", false, "allow snapshotting / or $HOME")
@@ -45,6 +47,10 @@ func cmdSnapshot(args []string) int {
 	if *cow != "" {
 		reqCoW = *cow
 	}
+	reqWorkers := env.cfg.SnapshotWorkers
+	if *workers > 0 {
+		reqWorkers = *workers
+	}
 	res, err := snapshot.Create(snapshot.Options{
 		RepoRoot:        repoRoot,
 		HomeDir:         env.cfg.HomeDir,
@@ -58,6 +64,8 @@ func cmdSnapshot(args []string) int {
 		MaxFiles:        env.cfg.MaxFiles,
 		MaxRepoMB:       env.cfg.MaxRepoMB,
 		Keep:            *keep,
+		Workers:         reqWorkers,
+		NoStatCache:     *noStatCache,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "aguard snapshot: %v\n", err)

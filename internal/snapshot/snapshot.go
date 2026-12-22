@@ -11,7 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agent-guardrails/aguard/internal/id"
@@ -39,6 +42,8 @@ type Options struct {
 	MaxFiles        int
 	MaxRepoMB       int64
 	Keep            bool
+	Workers         int  // 0 = auto (min(max(GOMAXPROCS, 2), 8))
+	NoStatCache     bool // true forces full SHA-256 re-hash on every file
 }
 
 // Result contains metadata and warnings from creating a snapshot.
@@ -145,6 +150,7 @@ func SelectBackend(repoRoot, homeDir, requested, repoHash, snapID string) (backe
 
 // Create captures a working-tree shadow snapshot using APFS clonefile, Linux reflink, or CAS.
 func Create(opts Options) (*Result, error) {
+	snapshotStartNS := time.Now().UnixNano()
 	repoRoot, err := DetectRepoRoot(opts.RepoRoot)
 	if err != nil {
 		return nil, err
@@ -165,6 +171,16 @@ func Create(opts Options) (*Result, error) {
 	repoHash := RepoHash(repoRoot)
 	snapID := id.Short("snap_")
 	backend, storagePath, warnings := SelectBackend(repoRoot, opts.HomeDir, opts.RequestedCoW, repoHash, snapID)
+	workers := resolveWorkers(opts.Workers)
+
+	var cache map[string]store.StatCacheEntry
+	if !opts.NoStatCache && opts.Store != nil {
+		if loaded, err := opts.Store.LoadStatCache(repoHash); err == nil {
+			cache = loaded
+		} else {
+			warnings = append(warnings, fmt.Sprintf("snapshot_warn: failed to load stat_cache (%v); hashing all files", err))
+		}
+	}
 
 	includeDefaults := true
 	matcher := ignore.Load(repoRoot, includeDefaults, opts.Exclude)
@@ -187,6 +203,23 @@ func Create(opts Options) (*Result, error) {
 		typ     string
 	}
 	var entries []scannedEntry
+	dirtyDirs := map[string]bool{"": true} // root "" marked dirty conservatively unless clean below
+	allDirs := make(map[string]struct{})
+	markAncestorsDirty := func(relSlash string) {
+		cur := relSlash
+		for {
+			slash := strings.LastIndexByte(cur, '/')
+			if slash <= 0 {
+				dirtyDirs[""] = true
+				return
+			}
+			cur = cur[:slash]
+			if dirtyDirs[cur] {
+				return
+			}
+			dirtyDirs[cur] = true
+		}
+	}
 	var totalBytes int64
 	dirSizes := make(map[string]int64)
 	maxBytes := opts.MaxRepoMB * 1024 * 1024
@@ -195,6 +228,9 @@ func Create(opts Options) (*Result, error) {
 		if err != nil {
 			if os.IsNotExist(err) {
 				warnings = append(warnings, fmt.Sprintf("snapshot_warn: vanished during scan: %s", p))
+				if rel, rerr := filepath.Rel(repoRoot, p); rerr == nil && rel != "." {
+					markAncestorsDirty(filepath.ToSlash(rel))
+				}
 				return nil
 			}
 			return nil
@@ -204,15 +240,22 @@ func Create(opts Options) (*Result, error) {
 			return nil
 		}
 		relSlash := filepath.ToSlash(rel)
-		if matcher.IsExcluded(relSlash, d.IsDir()) {
-			if d.IsDir() {
+		isDir := d.IsDir()
+		if matcher.IsExcluded(relSlash, isDir) {
+			markAncestorsDirty(relSlash)
+			if isDir {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		// Never dereference symlinks: always Lstat.
-		info, err := os.Lstat(p)
+		if isDir {
+			allDirs[relSlash] = struct{}{}
+			return nil
+		}
+		// Never dereference symlinks: DirEntry.Info() calls lstat on Unix.
+		info, err := d.Info()
 		if err != nil {
+			markAncestorsDirty(relSlash)
 			if os.IsNotExist(err) {
 				warnings = append(warnings, fmt.Sprintf("snapshot_warn: vanished during lstat: %s", relSlash))
 				return nil
@@ -223,19 +266,15 @@ func Create(opts Options) (*Result, error) {
 			entries = append(entries, scannedEntry{absPath: p, relPath: relSlash, info: info, typ: "symlink"})
 			return nil
 		}
-		if info.IsDir() {
-			return nil
-		}
 		if !info.Mode().IsRegular() {
+			markAncestorsDirty(relSlash)
 			return nil
 		}
 		entries = append(entries, scannedEntry{absPath: p, relPath: relSlash, info: info, typ: "file"})
 		totalBytes += info.Size()
-		topDir := relSlash
+		topDir := "."
 		if slash := strings.IndexByte(relSlash, '/'); slash > 0 {
 			topDir = relSlash[:slash]
-		} else {
-			topDir = "."
 		}
 		dirSizes[topDir] += info.Size()
 
@@ -262,90 +301,301 @@ func Create(opts Options) (*Result, error) {
 	}
 
 	objectsDir := filepath.Join(opts.HomeDir, "objects")
+	clonedSubtrees := make(map[string]struct{})
 	if backend == BackendCAS {
 		if err := os.MkdirAll(objectsDir, 0o700); err != nil {
 			return nil, fmt.Errorf("create objects dir: %w", err)
 		}
+	} else {
+		// On APFS, atomically clone highest clean subtrees (zero excluded/non-regular descendants)
+		// in a single clonefile(2) syscall each, eliminating thousands of per-file metadata locks.
+		if backend == BackendAPFSClonefile && len(allDirs) > 0 {
+			var cleanRoots []string
+			for d := range allDirs {
+				if dirtyDirs[d] {
+					continue
+				}
+				parent := ""
+				if slash := strings.LastIndexByte(d, '/'); slash > 0 {
+					parent = d[:slash]
+				}
+				if dirtyDirs[parent] {
+					cleanRoots = append(cleanRoots, d)
+				}
+			}
+			sort.Strings(cleanRoots)
+			for _, relDir := range cleanRoots {
+				dstDir := filepath.Join(storagePath, filepath.FromSlash(relDir))
+				if err := os.MkdirAll(filepath.Dir(dstDir), 0o700); err != nil {
+					continue
+				}
+				if err := cloneDirCoW(filepath.Join(repoRoot, filepath.FromSlash(relDir)), dstDir); err == nil {
+					clonedSubtrees[relDir] = struct{}{}
+				} else {
+					// Fall back to per-file cloning for this subtree.
+					markAncestorsDirty(relDir)
+					dirtyDirs[relDir] = true
+				}
+			}
+		}
+
+		// Pre-create unique parent dirs only for files not already covered by a cloned subtree.
+		dirCache := make(map[string]struct{})
+		var needDirs []string
+		for _, e := range entries {
+			if e.typ != "file" {
+				continue
+			}
+			if isUnderClonedSubtree(e.relPath, clonedSubtrees) {
+				continue
+			}
+			slash := strings.LastIndexByte(e.relPath, '/')
+			if slash <= 0 {
+				continue
+			}
+			relDir := e.relPath[:slash]
+			if _, ok := dirCache[relDir]; !ok {
+				dirCache[relDir] = struct{}{}
+				needDirs = append(needDirs, relDir)
+			}
+		}
+		if len(needDirs) > 0 {
+			sort.Strings(needDirs)
+			created := make(map[string]struct{}, len(needDirs))
+			for _, relDir := range needDirs {
+				if _, ok := created[relDir]; ok {
+					continue
+				}
+				fullDir := filepath.Join(storagePath, filepath.FromSlash(relDir))
+				if err := os.MkdirAll(fullDir, 0o700); err != nil {
+					return nil, fmt.Errorf("mkdir snapshot parent %s: %w", fullDir, err)
+				}
+				cur := relDir
+				for {
+					created[cur] = struct{}{}
+					slash := strings.LastIndexByte(cur, '/')
+					if slash <= 0 {
+						break
+					}
+					cur = cur[:slash]
+				}
+			}
+		}
 	}
 
-	var manifest []store.SnapshotFile
+	type workResult struct {
+		file      store.SnapshotFile
+		cacheUpd  store.StatCacheEntry
+		hasCache  bool
+		skip      bool
+		warning   string
+		err       error
+		cloneFail bool
+	}
+
+	results := make([]workResult, len(entries))
+	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	racyCutoffNS := snapshotStartNS - int64(RacyStatWindow)
+
+	var (
+		nextIdx     atomic.Int64
+		cloneFailed atomic.Bool
+		fatalErr    atomic.Bool
+		wg          sync.WaitGroup
+	)
+	if workers > len(entries) && len(entries) > 0 {
+		workers = len(entries)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	runWorker := func() {
+		defer wg.Done()
+		for {
+			if fatalErr.Load() || (backend != BackendCAS && cloneFailed.Load()) {
+				return
+			}
+			idx := int(nextIdx.Add(1) - 1)
+			if idx >= len(entries) {
+				return
+			}
+			e := entries[idx]
+			if e.typ == "symlink" {
+				target, err := os.Readlink(e.absPath)
+				if err != nil {
+					if os.IsNotExist(err) {
+						results[idx].skip = true
+						continue
+					}
+					results[idx].skip = true
+					results[idx].warning = fmt.Sprintf("snapshot_warn: readlink failed for %s: %v", e.relPath, err)
+					continue
+				}
+				tsum := sha256.Sum256([]byte(target))
+				tHex := hex.EncodeToString(tsum[:])
+				results[idx].file = store.SnapshotFile{
+					SnapshotID:    snapID,
+					RelPath:       e.relPath,
+					EntryType:     "symlink",
+					SHA256:        tHex,
+					SymlinkTarget: target,
+					SizeBytes:     int64(len(target)),
+					Mode:          uint32(e.info.Mode().Perm()),
+					MtimeUnixNS:   e.info.ModTime().UnixNano(),
+				}
+				continue
+			}
+
+			key, hasKey := extractStatKey(e.info)
+			var cached store.StatCacheEntry
+			var hasCached bool
+			if cache != nil {
+				cached, hasCached = cache[e.relPath]
+			}
+			hit := !opts.NoStatCache && statCacheHit(cached, hasCached, key, hasKey, snapshotStartNS, backend, opts.HomeDir)
+
+			var shaHex string
+			var size int64
+			var err error
+			if backend == BackendCAS {
+				if hit {
+					shaHex = cached.SHA256
+					size = e.info.Size()
+				} else {
+					shaHex, size, err = storeCASObject(objectsDir, e.absPath)
+				}
+			} else {
+				dst := filepath.Join(storagePath, filepath.FromSlash(e.relPath))
+				if !isUnderClonedSubtree(e.relPath, clonedSubtrees) {
+					if cerr := cloneFileCoWNew(e.absPath, dst, e.info.Mode().Perm()); cerr != nil {
+						if errors.Is(cerr, os.ErrNotExist) {
+							results[idx].skip = true
+							results[idx].warning = fmt.Sprintf("snapshot_warn: file vanished during capture: %s", e.relPath)
+							continue
+						}
+						results[idx].cloneFail = true
+						results[idx].warning = fmt.Sprintf("snapshot_warn: clonefile failed on %s (%v); falling back to cas", e.relPath, cerr)
+						cloneFailed.Store(true)
+						return
+					}
+				}
+				if hit {
+					shaHex = cached.SHA256
+					size = e.info.Size()
+				} else {
+					shaHex, size, err = hashFile(dst)
+				}
+			}
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					results[idx].skip = true
+					results[idx].warning = fmt.Sprintf("snapshot_warn: file vanished during capture: %s", e.relPath)
+					continue
+				}
+				results[idx].err = fmt.Errorf("snapshot file %s: %w", e.relPath, err)
+				fatalErr.Store(true)
+				return
+			}
+			results[idx].file = store.SnapshotFile{
+				SnapshotID:  snapID,
+				RelPath:     e.relPath,
+				EntryType:   "file",
+				SHA256:      shaHex,
+				SizeBytes:   size,
+				Mode:        uint32(e.info.Mode().Perm()),
+				MtimeUnixNS: e.info.ModTime().UnixNano(),
+			}
+			// Only populate stat_cache for entries strictly outside the 2s racy-git window.
+			if !hit && hasKey && key.MtimeUnixNS < racyCutoffNS {
+				results[idx].hasCache = true
+				results[idx].cacheUpd = store.StatCacheEntry{
+					RepoHash:    repoHash,
+					RelPath:     e.relPath,
+					Dev:         key.Dev,
+					Ino:         key.Ino,
+					SizeBytes:   size,
+					MtimeUnixNS: key.MtimeUnixNS,
+					Mode:        key.Mode,
+					SHA256:      shaHex,
+					UpdatedAt:   updatedAt,
+				}
+			}
+		}
+	}
+
+	if len(entries) > 0 {
+		wg.Add(workers)
+		for i := 0; i < workers; i++ {
+			go runWorker()
+		}
+		wg.Wait()
+	}
+
+	// Graceful fallback to CAS if native CoW failed mid-snapshot (e.g. ENOTSUP).
+	if cloneFailed.Load() {
+		for _, r := range results {
+			if r.cloneFail && r.warning != "" {
+				warnings = append(warnings, r.warning)
+				break
+			}
+		}
+		_ = os.RemoveAll(filepath.Dir(storagePath))
+		backend = BackendCAS
+		storagePath = BackendCAS
+		if mkErr := os.MkdirAll(objectsDir, 0o700); mkErr != nil {
+			return nil, mkErr
+		}
+		results = make([]workResult, len(entries))
+		nextIdx.Store(0)
+		fatalErr.Store(false)
+		cloneFailed.Store(false)
+		if len(entries) > 0 {
+			wg.Add(workers)
+			for i := 0; i < workers; i++ {
+				go runWorker()
+			}
+			wg.Wait()
+		}
+	}
+
+	manifest := make([]store.SnapshotFile, 0, len(entries))
+	cacheUpdates := make([]store.StatCacheEntry, 0, len(entries))
 	var apparentBytes int64
 	var fileCount int64
 	treeHash := sha256.New()
+	var lineBuf []byte
 
-	for _, e := range entries {
-		if e.typ == "symlink" {
-			target, err := os.Readlink(e.absPath)
-			if err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				warnings = append(warnings, fmt.Sprintf("snapshot_warn: readlink failed for %s: %v", e.relPath, err))
-				continue
+	for _, r := range results {
+		if r.err != nil {
+			if backend != BackendCAS {
+				_ = os.RemoveAll(filepath.Dir(storagePath))
 			}
-			tsum := sha256.Sum256([]byte(target))
-			tHex := hex.EncodeToString(tsum[:])
-			manifest = append(manifest, store.SnapshotFile{
-				SnapshotID:    snapID,
-				RelPath:       e.relPath,
-				EntryType:     "symlink",
-				SHA256:        tHex,
-				SymlinkTarget: target,
-				SizeBytes:     int64(len(target)),
-				Mode:          uint32(e.info.Mode().Perm()),
-				MtimeUnixNS:   e.info.ModTime().UnixNano(),
-			})
-			_, _ = fmt.Fprintf(treeHash, "%s|symlink|%s|%o\n", e.relPath, tHex, e.info.Mode().Perm())
-			fileCount++
+			return nil, r.err
+		}
+		if r.warning != "" {
+			warnings = append(warnings, r.warning)
+		}
+		if r.skip || r.file.RelPath == "" {
 			continue
 		}
-
-		// Regular file: hash first (and store in CAS if using CAS), or clone via CoW then hash.
-		var shaHex string
-		var size int64
-		if backend == BackendCAS {
-			shaHex, size, err = storeCASObject(objectsDir, e.absPath)
-		} else {
-			dst := filepath.Join(storagePath, filepath.FromSlash(e.relPath))
-			if mkErr := os.MkdirAll(filepath.Dir(dst), 0o700); mkErr != nil {
-				return nil, fmt.Errorf("mkdir snapshot parent %s: %w", dst, mkErr)
-			}
-			if cerr := cloneFileCoW(e.absPath, dst, e.info.Mode().Perm()); cerr != nil {
-				// Graceful fallback to CAS for this snapshot if clonefile unexpectedly fails (e.g., ENOTSUP).
-				warnings = append(warnings, fmt.Sprintf("snapshot_warn: clonefile failed on %s (%v); falling back to cas", e.relPath, cerr))
-				_ = os.RemoveAll(filepath.Dir(storagePath))
-				backend = BackendCAS
-				storagePath = BackendCAS
-				if mkErr := os.MkdirAll(objectsDir, 0o700); mkErr != nil {
-					return nil, mkErr
-				}
-				// Re-store previously captured manifest files into CAS.
-				if err := backfillCAS(repoRoot, objectsDir, manifest); err != nil {
-					return nil, err
-				}
-				shaHex, size, err = storeCASObject(objectsDir, e.absPath)
-			} else {
-				shaHex, size, err = hashFile(dst)
-			}
+		manifest = append(manifest, r.file)
+		if r.hasCache {
+			cacheUpdates = append(cacheUpdates, r.cacheUpd)
 		}
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				warnings = append(warnings, fmt.Sprintf("snapshot_warn: file vanished during capture: %s", e.relPath))
-				continue
-			}
-			return nil, fmt.Errorf("snapshot file %s: %w", e.relPath, err)
+		lineBuf = lineBuf[:0]
+		lineBuf = append(lineBuf, r.file.RelPath...)
+		lineBuf = append(lineBuf, '|')
+		lineBuf = append(lineBuf, r.file.EntryType...)
+		lineBuf = append(lineBuf, '|')
+		lineBuf = append(lineBuf, r.file.SHA256...)
+		lineBuf = append(lineBuf, '|')
+		lineBuf = strconv.AppendUint(lineBuf, uint64(r.file.Mode), 8)
+		lineBuf = append(lineBuf, '\n')
+		_, _ = treeHash.Write(lineBuf)
+		if r.file.EntryType == "file" {
+			apparentBytes += r.file.SizeBytes
 		}
-		manifest = append(manifest, store.SnapshotFile{
-			SnapshotID:  snapID,
-			RelPath:     e.relPath,
-			EntryType:   "file",
-			SHA256:      shaHex,
-			SizeBytes:   size,
-			Mode:        uint32(e.info.Mode().Perm()),
-			MtimeUnixNS: e.info.ModTime().UnixNano(),
-		})
-		_, _ = fmt.Fprintf(treeHash, "%s|file|%s|%o\n", e.relPath, shaHex, e.info.Mode().Perm())
-		apparentBytes += size
 		fileCount++
 	}
 
@@ -368,13 +618,30 @@ func Create(opts Options) (*Result, error) {
 		Keep:          opts.Keep,
 		Status:        "ready",
 	}
-	if err := opts.Store.CreateSnapshot(snap, manifest); err != nil {
+	if err := opts.Store.CreateSnapshotWithCache(snap, manifest, cacheUpdates); err != nil {
 		if backend != BackendCAS {
 			_ = os.RemoveAll(filepath.Dir(storagePath))
 		}
 		return nil, fmt.Errorf("save snapshot metadata: %w", err)
 	}
 	return &Result{Snapshot: snap, Warnings: warnings}, nil
+}
+
+func isUnderClonedSubtree(relPath string, cloned map[string]struct{}) bool {
+	if len(cloned) == 0 {
+		return false
+	}
+	cur := relPath
+	for {
+		slash := strings.LastIndexByte(cur, '/')
+		if slash <= 0 {
+			return false
+		}
+		cur = cur[:slash]
+		if _, ok := cloned[cur]; ok {
+			return true
+		}
+	}
 }
 
 func backfillCAS(repoRoot, objectsDir string, manifest []store.SnapshotFile) error {

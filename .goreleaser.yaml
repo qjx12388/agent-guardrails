@@ -1,0 +1,74 @@
+version: 2
+
+project_name: aguard
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: aguard
+    main: ./cmd/aguard
+    binary: aguard
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "aguard_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE*
+      - README.md
+      - examples/aguard-canary.yaml
+      - examples/canary-ci.yml
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+    documents:
+      - "aguard_{{ .Version }}_sbom.json"
+
+release:
+  github:
+    owner: qjx12388
+    name: agent-guardrails
+
+# Optional automated Homebrew tap bump when HOMEBREW_TAP_TOKEN is configured.
+brews:
+  - name: aguard
+    repository:
+      owner: qjx12388
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    skip_upload: auto
+    homepage: "https://github.com/qjx12388/agent-guardrails"
+    description: "Local-first AI coding-agent spend firewall and CoW /undo wrapper"
+    directory: Formula
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/aguard version")
+    caveats: |
+      aguard binds strictly to loopback (127.0.0.1), never installs root CAs,
+      and runs 100% offline on startup (zero silent telemetry).
+      Run `aguard init` and `aguard setup claude-code|codex|cursor` to begin.
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^chore:"

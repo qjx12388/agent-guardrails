@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Vet
+        run: go vet ./...
+      - name: Build static binary & check dylibs
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-s -w" -o bin/aguard ./cmd/aguard
+          otool -L bin/aguard
+          size=$(wc -c < bin/aguard)
+          test "$size" -lt 26214400
+      - name: Race tests
+        run: go test -race -count=1 ./...
+      - name: Non-race NFR latency & 10k APFS snapshot benchmarks
+        run: go test -count=1 -v ./internal/proxy ./internal/snapshot -run 'TestProxySSEAddedLatencyNFR01|TestSnapshotAPFS10kNFR02'
+
+  test-linux-and-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Vet
+        run: go vet ./...
+      - name: Build static binary & check dynamic deps
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-s -w" -o bin/aguard ./cmd/aguard
+          if ldd bin/aguard 2>&1 | grep -qv 'not a dynamic executable'; then
+            echo "unexpected dynamic linkage" >&2
+            exit 1
+          fi
+      - name: Race tests
+        run: go test -race -count=1 ./...
+      - name: Non-race NFR latency test
+        run: go test -count=1 -v ./internal/proxy -run TestProxySSEAddedLatencyNFR01
+      - name: Cross-compile 4 release targets (< 25 MB each)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            out="dist/aguard_${os}_${arch}"
+            GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w -X main.version=ci" -o "$out" ./cmd/aguard
+            size=$(wc -c < "$out")
+            echo "$target: $size bytes"
+            test "$size" -lt 26214400
+          done

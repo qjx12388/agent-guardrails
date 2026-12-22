@@ -3,6 +3,7 @@
 package snapshot
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -59,6 +60,15 @@ func DetectNativeCoW(srcDir, dstDir string) (backend string, sameVol bool, fsTyp
 		return BackendReflink, true, fsType, nil
 	}
 	return BackendCAS, sameVol, fsType, nil
+}
+
+var errDirCloneUnsupported = errors.New("directory clone unsupported")
+
+func cloneDirCoW(_, _ string) error { return errDirCloneUnsupported }
+
+// cloneFileCoWNew clones src to a brand-new dst path using Linux FICLONE ioctl.
+func cloneFileCoWNew(src, dst string, mode os.FileMode) error {
+	return cloneFileCoW(src, dst, mode)
 }
 
 // cloneFileCoW clones src to dst using Linux FICLONE ioctl.

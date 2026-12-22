@@ -255,7 +255,10 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return s.migrateV2()
+	if err := s.migrateV2(); err != nil {
+		return err
+	}
+	return s.migrateV3()
 }
 
 func (s *Store) migrateV1() error {
@@ -819,47 +822,7 @@ func (s *Store) ListAPICalls(f SpendFilter) ([]APICall, error) {
 
 // CreateSnapshot persists a snapshot and all of its file manifest entries atomically.
 func (s *Store) CreateSnapshot(snap Snapshot, files []SnapshotFile) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	keepInt := 0
-	if snap.Keep {
-		keepInt = 1
-	}
-	_, err = tx.Exec(
-		`INSERT INTO snapshots(id, repo_hash, repo_path, session_id, trigger, cow_backend, storage_path,
-		                       tree_sha256, file_count, apparent_bytes, created_at, keep, status)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		snap.ID, snap.RepoHash, snap.RepoPath, snap.SessionID, snap.Trigger, snap.CowBackend,
-		snap.StoragePath, snap.TreeSHA256, snap.FileCount, snap.ApparentBytes, snap.CreatedAt,
-		keepInt, snap.Status,
-	)
-	if err != nil {
-		return err
-	}
-	stmt, err := tx.Prepare(
-		`INSERT INTO snapshot_files(snapshot_id, rel_path, entry_type, sha256, symlink_target, size_bytes, mode, mtime_unix_ns)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-	)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, f := range files {
-		var shaVal, symVal any
-		if f.SHA256 != "" {
-			shaVal = f.SHA256
-		}
-		if f.SymlinkTarget != "" {
-			symVal = f.SymlinkTarget
-		}
-		if _, err := stmt.Exec(snap.ID, f.RelPath, f.EntryType, shaVal, symVal, f.SizeBytes, int64(f.Mode), f.MtimeUnixNS); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return s.CreateSnapshotWithCache(snap, files, nil)
 }
 
 // GetSnapshot fetches a snapshot row by ID (or unique prefix match).
