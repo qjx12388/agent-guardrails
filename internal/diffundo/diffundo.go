@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/agent-guardrails/aguard/internal/config"
 	"github.com/agent-guardrails/aguard/internal/ignore"
 	"github.com/agent-guardrails/aguard/internal/snapshot"
 	"github.com/agent-guardrails/aguard/internal/store"
@@ -441,11 +442,7 @@ func ensureWritableParent(repoRoot, dst string) {
 			_ = os.Chmod(parent, info.Mode().Perm()|0o200)
 		}
 	}
-	if info, err := os.Lstat(dst); err == nil && info.Mode()&os.ModeSymlink == 0 && !info.IsDir() {
-		if info.Mode().Perm()&0o200 == 0 {
-			_ = os.Chmod(dst, info.Mode().Perm()|0o200)
-		}
-	}
+	_ = config.MakeWritable(dst)
 }
 
 func pruneEmptyParents(repoRoot, dir string) {

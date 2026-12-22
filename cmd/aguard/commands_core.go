@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/agent-guardrails/aguard/internal/breaker"
@@ -27,6 +25,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/pricing"
 	"github.com/agent-guardrails/aguard/internal/proxy"
 	"github.com/agent-guardrails/aguard/internal/redact"
+	"github.com/agent-guardrails/aguard/internal/router"
 	"github.com/agent-guardrails/aguard/internal/snapshot"
 	"github.com/agent-guardrails/aguard/internal/store"
 )
@@ -193,7 +192,7 @@ func cmdProxyStart(args []string) int {
 		_ = os.Remove(env.cfg.ProxyStatePath())
 		cmd := exec.Command(exe, childArgs...)
 		cmd.Env = os.Environ()
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		prepareDetachedProc(cmd)
 		devNull, _ := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 		if devNull != nil {
 			cmd.Stdin = devNull
@@ -251,6 +250,7 @@ func cmdProxyStart(args []string) int {
 		SessionID:              sessID,
 		Store:                  env.store,
 		Pricing:                env.pricing,
+		Router:                 router.New(env.cfg.Routing),
 		Logger:                 logger,
 		MaxPromptND:            env.cfg.MaxPromptND,
 		MaxSessionND:           env.cfg.MaxSessionND,
@@ -313,7 +313,7 @@ func cmdProxyStart(args []string) int {
 	}
 
 	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigCh, notifyTermSignals(sigCh)...)
 	<-sigCh
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -364,16 +364,7 @@ func cmdProxyStop() int {
 		return 1
 	}
 	if st.PID > 0 {
-		if proc, err := os.FindProcess(st.PID); err == nil {
-			_ = proc.Signal(syscall.SIGTERM)
-			deadline := time.Now().Add(3 * time.Second)
-			for time.Now().Before(deadline) {
-				if err := proc.Signal(syscall.Signal(0)); err != nil {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
-			}
-		}
+		stopProcess(st.PID)
 	}
 	_ = os.Remove(cfg.ProxyStatePath())
 	_ = os.Remove(cfg.ProxyPIDPath())
@@ -458,7 +449,7 @@ func cmdRun(args []string) int {
 	noLoop := fs.Bool("no-loop-detect", false, "disable runaway loop detection")
 	noKill := fs.Bool("no-kill-on-trip", false, "return HTTP 429 only without killing child process group")
 	abortGrace := fs.Duration("abort-grace", 0, "grace period before SIGTERM/SIGKILL on trip (default 2s)")
-	cowBackend := fs.String("cow-backend", "", "snapshot backend: auto|apfs_clonefile|reflink|cas")
+	cowBackend := fs.String("cow-backend", "", "snapshot backend: auto|apfs_clonefile|reflink|refs_clone|cas")
 	workers := fs.Int("workers", 0, "parallel snapshot worker count (0 = auto)")
 	noStatCache := fs.Bool("no-stat-cache", false, "force full SHA-256 re-hash on snapshots")
 	snapshotMode := fs.String("snapshot-mode", "run", "snapshot mode: run|interval")
@@ -600,7 +591,7 @@ func cmdRun(args []string) int {
 	var (
 		tripExitCode atomic.Int32
 		tripReason   atomic.Value
-		childPID     atomic.Int64
+		childProc    atomic.Pointer[procHandle]
 		childDone    = make(chan struct{})
 		killOnce     sync.Once
 	)
@@ -608,24 +599,9 @@ func cmdRun(args []string) int {
 
 	killChildGroup := func() {
 		killOnce.Do(func() {
-			pid := int(childPID.Load())
-			if pid <= 0 {
-				return
+			if ph := childProc.Load(); ph != nil {
+				ph.KillGraceful(childDone, grace)
 			}
-			pgid := -pid
-			_ = syscall.Kill(pgid, syscall.SIGINT)
-			select {
-			case <-childDone:
-				return
-			case <-time.After(grace):
-			}
-			_ = syscall.Kill(pgid, syscall.SIGTERM)
-			select {
-			case <-childDone:
-				return
-			case <-time.After(grace):
-			}
-			_ = syscall.Kill(pgid, syscall.SIGKILL)
 		})
 	}
 
@@ -633,6 +609,7 @@ func cmdRun(args []string) int {
 		SessionID:              sessID,
 		Store:                  env.store,
 		Pricing:                env.pricing,
+		Router:                 router.New(env.cfg.Routing),
 		Logger:                 logger,
 		MaxPromptND:            env.cfg.MaxPromptND,
 		MaxSessionND:           env.cfg.MaxSessionND,
@@ -760,7 +737,7 @@ func cmdRun(args []string) int {
 	cmd.Env = childEnv
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareManagedProc(cmd)
 
 	stderrRing := diagnostics.NewRingBuffer(diagnostics.MaxRingBufferBytes)
 	if *captureStderr {
@@ -780,20 +757,24 @@ func cmdRun(args []string) int {
 		fmt.Fprintf(os.Stderr, "aguard run: failed to start %s: %v\n", cmdArgs[0], err)
 		return 1
 	}
-	if cmd.Process != nil {
-		childPID.Store(int64(cmd.Process.Pid))
-	}
+	ph, _ := attachManagedProc(cmd)
+	childProc.Store(ph)
+	defer func() {
+		if ph != nil {
+			ph.Close()
+		}
+	}()
 
-	// Forward SIGINT/SIGTERM to child process group.
+	// Forward SIGINT/SIGTERM to child process group / Job Object.
 	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigCh, notifyTermSignals(sigCh)...)
 	sigDone := make(chan struct{})
 	go func() {
 		for {
 			select {
 			case sig := <-sigCh:
-				if pid := int(childPID.Load()); pid > 0 {
-					_ = syscall.Kill(-pid, sig.(syscall.Signal))
+				if p := childProc.Load(); p != nil {
+					p.ForwardSignal(sig)
 				}
 			case <-sigDone:
 				return
@@ -808,25 +789,7 @@ func cmdRun(args []string) int {
 	close(stopInterval)
 
 	durMS := time.Since(startTime).Milliseconds()
-	exitCode := 0
-	sigName := ""
-	if waitErr != nil {
-		var ee *exec.ExitError
-		if errors.As(waitErr, &ee) {
-			if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
-				if ws.Signaled() {
-					sigName = ws.Signal().String()
-					exitCode = 128 + int(ws.Signal())
-				} else {
-					exitCode = ws.ExitStatus()
-				}
-			} else {
-				exitCode = ee.ExitCode()
-			}
-		} else {
-			exitCode = 1
-		}
-	}
+	exitCode, sigName := waitExitInfo(waitErr)
 
 	stderrTail := ""
 	if *captureStderr {

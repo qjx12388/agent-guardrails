@@ -46,6 +46,8 @@ type APICall struct {
 	TS               string
 	Provider         string
 	Model            string
+	RequestedModel   string
+	RoutedReason     sql.NullString
 	EndpointPath     string
 	RequestSHA256    string
 	HTTPStatus       int
@@ -104,6 +106,8 @@ type ReserveParams struct {
 	TS             string
 	Provider       string
 	Model          string
+	RequestedModel string
+	RoutedReason   string
 	EndpointPath   string
 	RequestSHA256  string
 	IsStream       bool
@@ -258,7 +262,10 @@ func (s *Store) migrate() error {
 	if err := s.migrateV2(); err != nil {
 		return err
 	}
-	return s.migrateV3()
+	if err := s.migrateV3(); err != nil {
+		return err
+	}
+	return s.migrateV4()
 }
 
 func (s *Store) migrateV1() error {
@@ -506,13 +513,18 @@ func (s *Store) ReserveCall(p ReserveParams) (*ReserveResult, error) {
 		streamInt = 1
 	}
 
+	var routedReason any
+	if p.RoutedReason != "" {
+		routedReason = p.RoutedReason
+	}
+
 	if reason != "" {
 		_, err = conn.ExecContext(ctx,
-			`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, endpoint_path, request_sha256,
+			`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, requested_model, routed_reason, endpoint_path, request_sha256,
 			                       http_status, is_stream, reserved_nd, cost_nd, usage_source, pricing_source,
 			                       pricing_version, duration_ms, blocked_reason)
-			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, 429, ?, ?, 0, 'blocked', ?, ?, 0, ?)`,
-			p.CallID, p.SessionID, p.DayBucket, p.TS, p.Provider, p.Model, p.EndpointPath, p.RequestSHA256,
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 429, ?, ?, 0, 'blocked', ?, ?, 0, ?)`,
+			p.CallID, p.SessionID, p.DayBucket, p.TS, p.Provider, p.Model, p.RequestedModel, routedReason, p.EndpointPath, p.RequestSHA256,
 			streamInt, p.EstCostND, p.PricingSource, p.PricingVersion, reason,
 		)
 		if err != nil {
@@ -534,11 +546,11 @@ func (s *Store) ReserveCall(p ReserveParams) (*ReserveResult, error) {
 	}
 
 	_, err = conn.ExecContext(ctx,
-		`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, endpoint_path, request_sha256,
+		`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, requested_model, routed_reason, endpoint_path, request_sha256,
 		                       http_status, is_stream, reserved_nd, cost_nd, usage_source, pricing_source,
 		                       pricing_version, duration_ms, blocked_reason)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 'in_flight', ?, ?, 0, NULL)`,
-		p.CallID, p.SessionID, p.DayBucket, p.TS, p.Provider, p.Model, p.EndpointPath, p.RequestSHA256,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 'in_flight', ?, ?, 0, NULL)`,
+		p.CallID, p.SessionID, p.DayBucket, p.TS, p.Provider, p.Model, p.RequestedModel, routedReason, p.EndpointPath, p.RequestSHA256,
 		streamInt, p.EstCostND, p.PricingSource, p.PricingVersion,
 	)
 	if err != nil {
@@ -569,11 +581,11 @@ func (s *Store) RecordBlockedCall(c APICall, breakerState string) error {
 		streamInt = 1
 	}
 	_, err = tx.Exec(
-		`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, endpoint_path, request_sha256,
+		`INSERT INTO api_calls(id, session_id, day_bucket, ts, provider, model, requested_model, routed_reason, endpoint_path, request_sha256,
 		                       http_status, is_stream, reserved_nd, cost_nd, usage_source, pricing_source,
 		                       pricing_version, duration_ms, blocked_reason)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'blocked', ?, ?, ?, ?)`,
-		c.ID, c.SessionID, c.DayBucket, c.TS, c.Provider, c.Model, c.EndpointPath, c.RequestSHA256,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'blocked', ?, ?, ?, ?)`,
+		c.ID, c.SessionID, c.DayBucket, c.TS, c.Provider, c.Model, c.RequestedModel, c.RoutedReason, c.EndpointPath, c.RequestSHA256,
 		c.HTTPStatus, streamInt, c.ReservedND, c.PricingSource, c.PricingVersion, c.DurationMS, c.BlockedReason,
 	)
 	if err != nil {
@@ -793,9 +805,9 @@ func (s *Store) ListAPICalls(f SpendFilter) ([]APICall, error) {
 		args = append(args, f.SinceTS)
 	}
 	rows, err := s.db.Query(
-		`SELECT id, session_id, day_bucket, ts, provider, model, endpoint_path, request_sha256,
-		        http_status, is_stream, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
-		        reasoning_tokens, reserved_nd, cost_nd, usage_source, pricing_source, pricing_version,
+		`SELECT id, session_id, day_bucket, ts, provider, model, COALESCE(NULLIF(requested_model, ''), model), routed_reason,
+		        endpoint_path, request_sha256, http_status, is_stream, input_tokens, output_tokens, cache_read_tokens,
+		        cache_write_tokens, reasoning_tokens, reserved_nd, cost_nd, usage_source, pricing_source, pricing_version,
 		        duration_ms, ttfb_ms, blocked_reason
 		 FROM api_calls `+where+` ORDER BY ts ASC`, args...,
 	)
@@ -808,6 +820,7 @@ func (s *Store) ListAPICalls(f SpendFilter) ([]APICall, error) {
 		var c APICall
 		var streamInt int
 		if err := rows.Scan(&c.ID, &c.SessionID, &c.DayBucket, &c.TS, &c.Provider, &c.Model,
+			&c.RequestedModel, &c.RoutedReason,
 			&c.EndpointPath, &c.RequestSHA256, &c.HTTPStatus, &streamInt, &c.InputTokens,
 			&c.OutputTokens, &c.CacheReadTokens, &c.CacheWriteTokens, &c.ReasoningTokens,
 			&c.ReservedND, &c.CostND, &c.UsageSource, &c.PricingSource, &c.PricingVersion,

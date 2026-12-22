@@ -21,6 +21,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/id"
 	"github.com/agent-guardrails/aguard/internal/pricing"
 	"github.com/agent-guardrails/aguard/internal/redact"
+	"github.com/agent-guardrails/aguard/internal/router"
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
@@ -230,10 +231,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !decision.Allowed {
 		s.writeBlockedResponse(w, provider, decision)
 		if s.opts.OnCallUpdate != nil {
+			outModel := model
+			if decision.RoutedTo != "" {
+				outModel = decision.RoutedTo
+			}
 			s.opts.OnCallUpdate(CallUpdate{
 				SessionID:      s.opts.SessionID,
 				Provider:       provider,
-				Model:          model,
+				Model:          outModel,
 				HTTPStatus:     decision.HTTPStatus,
 				SessionTotalND: decision.SessionUsedND,
 				DayTotalND:     decision.DayUsedND,
@@ -241,6 +246,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		return
+	}
+
+	effectiveModel := model
+	if decision.RoutedTo != "" {
+		effectiveModel = decision.RoutedTo
+		reqBody, strippedPath, _ = router.RewriteRequestModel(provider, strippedPath, reqBody, effectiveModel)
 	}
 
 	targetURL, err := joinUpstreamURL(upstreamBase, strippedPath, r.URL.RawQuery)
@@ -254,7 +265,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.opts.Logger.Log("prompt_recorded", "info", "proxy", "opt-in prompt recorded", map[string]any{
 			"call_id":  callID,
 			"provider": provider,
-			"model":    model,
+			"model":    effectiveModel,
 			"path":     strippedPath,
 			"body":     string(reqBody),
 		})
@@ -294,10 +305,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	contentEncoding := strings.ToLower(resp.Header.Get("Content-Encoding"))
 
 	copyResponseHeaders(w.Header(), resp.Header)
+	if decision.RoutedTo != "" {
+		w.Header().Set("X-Aguard-Routed-From", decision.RoutedFrom)
+		w.Header().Set("X-Aguard-Routed-To", decision.RoutedTo)
+		w.Header().Set("X-Aguard-Routed-Reason", decision.RoutedReason)
+	}
 	w.WriteHeader(resp.StatusCode)
 
 	flusher, canFlush := w.(http.Flusher)
-	acc := NewUsageAccumulator(provider, respIsSSE, model)
+	acc := NewUsageAccumulator(provider, respIsSSE, effectiveModel)
 
 	// If upstream ignored Accept-Encoding: identity and returned gzip, decode transparently on a pipe/reader for the accumulator while forwarding original bytes untouched.
 	var gzBuf bytes.Buffer
@@ -343,7 +359,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dur := time.Since(start).Milliseconds()
 	usage, usageSource, finalModel := acc.Finalize(len(reqBody))
 	if finalModel == "" {
-		finalModel = model
+		finalModel = effectiveModel
 	}
 
 	if streamErr != nil {
@@ -456,6 +472,11 @@ func (s *Server) writeBlockedResponse(w http.ResponseWriter, provider string, d 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Aguard-Reason", d.Reason)
 	w.Header().Set("X-Aguard-Session-Id", s.opts.SessionID)
+	if d.RoutedTo != "" {
+		w.Header().Set("X-Aguard-Routed-From", d.RoutedFrom)
+		w.Header().Set("X-Aguard-Routed-To", d.RoutedTo)
+		w.Header().Set("X-Aguard-Routed-Reason", d.RoutedReason)
+	}
 	if d.HTTPStatus == http.StatusTooManyRequests {
 		w.Header().Set("Retry-After", "3600")
 	}

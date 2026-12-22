@@ -17,6 +17,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/diagnostics"
 	"github.com/agent-guardrails/aguard/internal/ignore"
 	"github.com/agent-guardrails/aguard/internal/pricing"
+	"github.com/agent-guardrails/aguard/internal/router"
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
@@ -36,6 +37,7 @@ type Options struct {
 	SessionID              string
 	Store                  *store.Store
 	Pricing                *pricing.Table
+	Router                 *router.Router
 	Logger                 *diagnostics.Logger
 	MaxPromptND            int64
 	MaxSessionND           int64
@@ -83,6 +85,10 @@ type Decision struct {
 	PricingVersion string
 	SessionUsedND  int64
 	DayUsedND      int64
+	RequestedModel string
+	RoutedFrom     string
+	RoutedTo       string
+	RoutedReason   string
 }
 
 // Breaker enforces spend caps atomically and detects runaway loops.
@@ -193,17 +199,58 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 	ts := now.Format(time.RFC3339Nano)
 	reqHash := NormalizedBodyHash(req.Body)
 
-	_, pricingSrc := b.opts.Pricing.Lookup(req.Provider, req.Model)
+	requestedModel := req.Model
+	effectiveModel := req.Model
+	var routeDec router.Decision
+	if b.opts.Router != nil && b.opts.Router.HasRule(req.Provider, req.Model) {
+		sessUsed, dayUsed, terr := b.opts.Store.CurrentTotals(b.opts.SessionID, dayBucket)
+		if terr == nil {
+			routeDec = b.opts.Router.Evaluate(req.Provider, req.Model, sessUsed, b.opts.MaxSessionND, dayUsed, b.opts.MaxDayND)
+			if routeDec.Routed {
+				effectiveModel = routeDec.ToModel
+				if b.opts.Router.ShouldWarnOnce(routeDec) {
+					wmsg := fmt.Sprintf("model fallback (%s): routing %s -> %s (%s)", routeDec.Scope, routeDec.FromModel, routeDec.ToModel, routeDec.Reason)
+					if b.opts.OnWarn != nil {
+						b.opts.OnWarn(wmsg)
+					}
+				}
+				if b.opts.Logger != nil {
+					b.opts.Logger.Log("model_fallback", "warn", "router",
+						fmt.Sprintf("routed %s -> %s (%s)", routeDec.FromModel, routeDec.ToModel, routeDec.Reason),
+						map[string]any{
+							"provider":        req.Provider,
+							"scope":           routeDec.Scope,
+							"at_ratio":        routeDec.AtRatio,
+							"requested_model": routeDec.FromModel,
+							"routed_to":       routeDec.ToModel,
+							"reason":          routeDec.Reason,
+							"session_used_nd": sessUsed,
+							"day_used_nd":     dayUsed,
+							"redacted":        true,
+						})
+				}
+			}
+		}
+	}
+
+	var routedReasonNull sql.NullString
+	if routeDec.Routed {
+		routedReasonNull = toNullString(routeDec.Reason)
+	}
+
+	_, pricingSrc := b.opts.Pricing.Lookup(req.Provider, effectiveModel)
 	if pricingSrc == pricing.SourceFallback {
 		if b.opts.OnUnknownModel == "block" {
-			msg := fmt.Sprintf("aguard blocked request: unknown model %q for provider %s (--on-unknown-model=block)", req.Model, req.Provider)
+			msg := fmt.Sprintf("aguard blocked request: unknown model %q for provider %s (--on-unknown-model=block)", effectiveModel, req.Provider)
 			_ = b.opts.Store.RecordBlockedCall(store.APICall{
 				ID:             req.CallID,
 				SessionID:      b.opts.SessionID,
 				DayBucket:      dayBucket,
 				TS:             ts,
 				Provider:       req.Provider,
-				Model:          req.Model,
+				Model:          effectiveModel,
+				RequestedModel: requestedModel,
+				RoutedReason:   routedReasonNull,
 				EndpointPath:   req.EndpointPath,
 				RequestSHA256:  reqHash,
 				HTTPStatus:     400,
@@ -221,9 +268,13 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 				RequestSHA256:  reqHash,
 				PricingSource:  pricing.SourceFallback,
 				PricingVersion: b.opts.Pricing.Version,
+				RequestedModel: requestedModel,
+				RoutedFrom:     routeDec.FromModel,
+				RoutedTo:       routeDec.ToModel,
+				RoutedReason:   routeDec.Reason,
 			}, nil
 		}
-		b.warnUnknownModel(req.Provider, req.Model)
+		b.warnUnknownModel(req.Provider, effectiveModel)
 	}
 
 	estOut := req.MaxOutputTokens
@@ -233,7 +284,7 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 	estND := req.EstOverrideND
 	if estND <= 0 {
 		estIn := EstimateInputTokens(req.Body)
-		costRes := b.opts.Pricing.EstimateWorstCase(req.Provider, req.Model, estIn, estOut)
+		costRes := b.opts.Pricing.EstimateWorstCase(req.Provider, effectiveModel, estIn, estOut)
 		estND = costRes.CostND
 		pricingSrc = costRes.PricingSource
 	}
@@ -251,7 +302,9 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 				DayBucket:      dayBucket,
 				TS:             ts,
 				Provider:       req.Provider,
-				Model:          req.Model,
+				Model:          effectiveModel,
+				RequestedModel: requestedModel,
+				RoutedReason:   routedReasonNull,
 				EndpointPath:   req.EndpointPath,
 				RequestSHA256:  reqHash,
 				HTTPStatus:     429,
@@ -264,7 +317,7 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 			b.opts.Logger.Log("loop_trip", "error", "breaker", msg, map[string]any{
 				"reason":         reason,
 				"request_sha256": reqHash,
-				"model":          req.Model,
+				"model":          effectiveModel,
 				"provider":       req.Provider,
 			})
 			b.fireTripLocked(reason, ExitLoopTrip, msg)
@@ -279,6 +332,10 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 				EstCostND:      estND,
 				PricingSource:  pricingSrc,
 				PricingVersion: b.opts.Pricing.Version,
+				RequestedModel: requestedModel,
+				RoutedFrom:     routeDec.FromModel,
+				RoutedTo:       routeDec.ToModel,
+				RoutedReason:   routeDec.Reason,
 			}, nil
 		}
 	}
@@ -289,7 +346,9 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 		DayBucket:      dayBucket,
 		TS:             ts,
 		Provider:       req.Provider,
-		Model:          req.Model,
+		Model:          effectiveModel,
+		RequestedModel: requestedModel,
+		RoutedReason:   routeDec.Reason,
 		EndpointPath:   req.EndpointPath,
 		RequestSHA256:  reqHash,
 		IsStream:       req.IsStream,
@@ -318,15 +377,16 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 				pricing.FormatNano(b.opts.MaxDayND), pricing.FormatNano(res.PriorDayND), pricing.FormatNano(estND))
 		}
 		b.opts.Logger.Log("budget_trip", "error", "breaker", msg, map[string]any{
-			"reason":           res.Reason,
-			"est_cost_nd":      estND,
-			"session_used_nd":  res.PriorSessionND,
-			"day_used_nd":      res.PriorDayND,
-			"max_prompt_nd":    b.opts.MaxPromptND,
-			"max_session_nd":   b.opts.MaxSessionND,
-			"max_day_nd":       b.opts.MaxDayND,
-			"model":            req.Model,
-			"provider":         req.Provider,
+			"reason":          res.Reason,
+			"est_cost_nd":     estND,
+			"session_used_nd": res.PriorSessionND,
+			"day_used_nd":     res.PriorDayND,
+			"max_prompt_nd":   b.opts.MaxPromptND,
+			"max_session_nd":  b.opts.MaxSessionND,
+			"max_day_nd":      b.opts.MaxDayND,
+			"model":           effectiveModel,
+			"requested_model": requestedModel,
+			"provider":        req.Provider,
 		})
 		b.fireTripLocked(res.Reason, ExitBudgetTrip, msg)
 		return &Decision{
@@ -342,6 +402,10 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 			PricingVersion: b.opts.Pricing.Version,
 			SessionUsedND:  res.PriorSessionND,
 			DayUsedND:      res.PriorDayND,
+			RequestedModel: requestedModel,
+			RoutedFrom:     routeDec.FromModel,
+			RoutedTo:       routeDec.ToModel,
+			RoutedReason:   routeDec.Reason,
 		}, nil
 	}
 
@@ -357,6 +421,10 @@ func (b *Breaker) CheckAndReserve(req ReserveRequest) (*Decision, error) {
 		PricingVersion: b.opts.Pricing.Version,
 		SessionUsedND:  res.SessionUsedND,
 		DayUsedND:      res.DayUsedND,
+		RequestedModel: requestedModel,
+		RoutedFrom:     routeDec.FromModel,
+		RoutedTo:       routeDec.ToModel,
+		RoutedReason:   routeDec.Reason,
 	}, nil
 }
 

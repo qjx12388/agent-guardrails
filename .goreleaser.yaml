@@ -22,9 +22,24 @@ builds:
     goarch:
       - arm64
       - amd64
+  - id: aguard-windows-alpha
+    main: ./cmd/aguard
+    binary: aguard
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}-alpha
+    goos:
+      - windows
+    goarch:
+      - amd64
 
 archives:
   - id: default
+    builds:
+      - aguard
     formats:
       - tar.gz
     name_template: "aguard_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
@@ -33,6 +48,16 @@ archives:
       - README.md
       - examples/aguard-canary.yaml
       - examples/canary-ci.yml
+  - id: windows-alpha
+    builds:
+      - aguard-windows-alpha
+    formats:
+      - zip
+    name_template: "aguard_{{ .Version }}_{{ .Os }}_{{ .Arch }}-alpha"
+    files:
+      - LICENSE*
+      - README.md
+      - docs/rfc-windows-ntfs.md
 
 checksum:
   name_template: SHA256SUMS

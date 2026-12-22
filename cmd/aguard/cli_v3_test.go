@@ -135,7 +135,7 @@ func TestCLIV3SetupMCPAndSignedPricing(t *testing.T) {
 		t.Fatalf("doctor pricing sig metadata missing: %+v", pm)
 	}
 	sm := checks["sqlite"].(map[string]any)
-	if int(sm["schema_version"].(float64)) != 3 {
-		t.Fatalf("doctor schema_version = %v, want 3", sm["schema_version"])
+	if int(sm["schema_version"].(float64)) != 4 {
+		t.Fatalf("doctor schema_version = %v, want 4", sm["schema_version"])
 	}
 }

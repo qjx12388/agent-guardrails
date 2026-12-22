@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agent-guardrails/aguard/internal/pricing"
+	"github.com/agent-guardrails/aguard/internal/router"
 	"gopkg.in/yaml.v3"
 )
 
@@ -83,6 +84,7 @@ type Config struct {
 	MaxStorageMB        int64             `yaml:"max_storage_mb"`
 	MaxLogDays          int               `yaml:"max_log_days"`
 	MCPServers          []MCPServerConfig `yaml:"mcp_servers,omitempty"`
+	Routing             router.Config     `yaml:"routing,omitempty"`
 
 	// Derived exact nanodollar caps (populated by Finalize).
 	MaxPromptND  int64 `yaml:"-"`
@@ -154,6 +156,7 @@ func Defaults(homeDir string) *Config {
 		MaxSnapshotsPerRepo:       DefaultMaxSnapshots,
 		MaxStorageMB:              DefaultMaxStorageMB,
 		MaxLogDays:                DefaultMaxLogDays,
+		Routing:                   router.Config{Enabled: boolPtr(false)},
 	}
 	_ = c.Finalize()
 	return c
@@ -178,7 +181,7 @@ func ValidateLoopback(host string) error {
 	return nil
 }
 
-// EnsureHome creates the ~/.agent-guardrails hierarchy with 0700 permissions.
+// EnsureHome creates the ~/.agent-guardrails hierarchy with 0700 (POSIX) / owner-only DACL (Windows).
 func EnsureHome(homeDir string) error {
 	dirs := []string{
 		homeDir,
@@ -188,15 +191,14 @@ func EnsureHome(homeDir string) error {
 		filepath.Join(homeDir, "logs", "sessions"),
 	}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			return fmt.Errorf("create dir %s: %w", d, err)
+		if err := ensureSecureDir(d); err != nil {
+			return err
 		}
-		_ = os.Chmod(d, 0o700)
 	}
 	return nil
 }
 
-// WriteAtomic writes data to a temp file in the same directory, chmods it, and renames atomically.
+// WriteAtomic writes data to a temp file in the same directory, applies secure perms/DACL, and renames atomically.
 func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -225,7 +227,13 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		return err
+		_ = MakeWritable(path)
+		if err2 := os.Rename(tmpName, path); err2 != nil {
+			return err2
+		}
+	}
+	if perm&0o077 == 0 {
+		_ = ensureSecureFile(path, perm)
 	}
 	cleanup = false
 	return nil
@@ -371,6 +379,12 @@ func mergeYAML(cfg *Config, data []byte) error {
 	if len(raw.MCPServers) > 0 {
 		cfg.MCPServers = append(cfg.MCPServers, raw.MCPServers...)
 	}
+	if raw.Routing.Enabled != nil {
+		cfg.Routing.Enabled = raw.Routing.Enabled
+	}
+	if len(raw.Routing.Rules) > 0 {
+		cfg.Routing.Rules = append([]router.Rule(nil), raw.Routing.Rules...)
+	}
 	return nil
 }
 
@@ -453,6 +467,11 @@ func applyRepoConfig(global *Config, data []byte, path string) ([]string, error)
 	if len(raw.MCPServers) > 0 {
 		global.MCPServers = append(global.MCPServers, raw.MCPServers...)
 	}
+	if raw.Routing.Enabled != nil || len(raw.Routing.Rules) > 0 {
+		mergedRouting, rw := router.MergeNonWidening(global.Routing, raw.Routing, path)
+		global.Routing = mergedRouting
+		warnings = append(warnings, rw...)
+	}
 	return warnings, nil
 }
 
@@ -480,12 +499,15 @@ func (c *Config) Finalize() error {
 		return fmt.Errorf("invalid on_unknown_model %q (must be warn or block)", c.OnUnknownModel)
 	}
 	switch c.CowBackend {
-	case "", "auto", "apfs_clonefile", "reflink", "cas":
+	case "", "auto", "apfs_clonefile", "reflink", "refs_clone", "cas":
 		if c.CowBackend == "" {
 			c.CowBackend = "auto"
 		}
 	default:
-		return fmt.Errorf("invalid cow_backend %q (must be auto, apfs_clonefile, reflink, or cas)", c.CowBackend)
+		return fmt.Errorf("invalid cow_backend %q (must be auto, apfs_clonefile, reflink, refs_clone, or cas)", c.CowBackend)
+	}
+	if err := router.Validate(c.Routing, nil); err != nil {
+		return err
 	}
 	return nil
 }

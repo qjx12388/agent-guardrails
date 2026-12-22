@@ -9,10 +9,11 @@ import (
 
 	"github.com/agent-guardrails/aguard/internal/config"
 	"github.com/agent-guardrails/aguard/internal/pricing"
+	"github.com/agent-guardrails/aguard/internal/router"
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
-var version = "0.3.0-dev"
+var version = "0.5.0-dev"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
@@ -67,6 +68,8 @@ func runCLI(args []string) int {
 		return cmdSetup(rest)
 	case "mcp":
 		return cmdMCP(rest)
+	case "policy":
+		return cmdPolicy(rest)
 	default:
 		fmt.Fprintf(os.Stderr, "aguard: unknown command %q\n\n", cmd)
 		printUsage()
@@ -79,10 +82,11 @@ func printUsage() {
 
 Usage:
   aguard init [--with-ignore]
-  aguard setup claude-code|codex|cursor [--scope user|project] [--shell zsh|bash] [--port N] [--with-task] [--dry-run] [--uninstall]
+  aguard setup claude-code|codex|cursor [--scope user|project] [--shell zsh|bash|powershell] [--port N] [--with-task] [--dry-run] [--uninstall]
   aguard proxy start|stop|status [flags]
   aguard run [flags] -- <cmd> [args...]
-  aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|cas>] [--workers N] [--no-stat-cache] [--keep]
+  aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|refs_clone|cas>] [--workers N] [--no-stat-cache] [--keep]
+  aguard policy export|verify|apply|show [flags]
   aguard spend [--today | --session <id> | --since <dur>] [--json]
   aguard audit --input <csv|json|session:id|ledger> [--provider <p>] [--format table|json|markdown] [flags]
   aguard history [--limit N] [--all] [--repo <path>] [--json]
@@ -138,6 +142,10 @@ func openRuntime(repoRoot string) (*runtimeEnv, int) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "aguard: pricing error: %v\n", err)
 		return nil, 1
+	}
+	if err := router.Validate(cfg.Routing, tbl); err != nil {
+		fmt.Fprintf(os.Stderr, "aguard: routing config error: %v\n", err)
+		return nil, 2
 	}
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {

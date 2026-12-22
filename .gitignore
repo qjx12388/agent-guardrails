@@ -6,3 +6,6 @@ dist/
 .aguard-snapshots/
 .DS_Store
 coverage.out
+editors/vscode-aguard/node_modules/
+editors/vscode-aguard/dist/
+*.vsix

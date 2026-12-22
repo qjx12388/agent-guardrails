@@ -45,8 +45,8 @@ func TestMigrateV2ToV3PreservesData(t *testing.T) {
 	defer st.Close()
 
 	ver, err := st.SchemaVersion()
-	if err != nil || ver != 3 {
-		t.Fatalf("SchemaVersion = %d err=%v, want 3", ver, err)
+	if err != nil || ver != 4 {
+		t.Fatalf("SchemaVersion = %d err=%v, want 4", ver, err)
 	}
 	// Verify all prior rows survived.
 	sess, err := st.GetSession("s_old")

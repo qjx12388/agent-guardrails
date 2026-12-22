@@ -3,8 +3,8 @@ package pricing
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"fmt"
-	"strings"
+
+	"github.com/agent-guardrails/aguard/internal/signing"
 )
 
 // DefaultPublicKeysBase64 embeds the versioned Ed25519 public key ring used to verify
@@ -35,16 +35,5 @@ func DefaultKeyRing() map[string]ed25519.PublicKey {
 
 // ParsePublicKeyOverride parses "<key_id>:<base64-ed25519-pubkey>".
 func ParsePublicKeyOverride(spec string) (string, ed25519.PublicKey, error) {
-	keyID, b64, ok := strings.Cut(strings.TrimSpace(spec), ":")
-	if !ok || strings.TrimSpace(keyID) == "" || strings.TrimSpace(b64) == "" {
-		return "", nil, fmt.Errorf("invalid --pubkey %q (expected key_id:base64)", spec)
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
-	if err != nil {
-		return "", nil, fmt.Errorf("decode --pubkey base64 for %q: %w", keyID, err)
-	}
-	if len(raw) != ed25519.PublicKeySize {
-		return "", nil, fmt.Errorf("invalid ed25519 public key size %d for %q (want %d)", len(raw), keyID, ed25519.PublicKeySize)
-	}
-	return strings.TrimSpace(keyID), ed25519.PublicKey(raw), nil
+	return signing.ParsePublicKeyOverride(spec)
 }

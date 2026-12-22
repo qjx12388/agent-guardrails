@@ -1,0 +1,83 @@
+{
+  "name": "vscode-aguard",
+  "displayName": "aguard — Local Spend & /undo Status",
+  "description": "Read-only local-first spend firewall status bar and safe /undo preview for Claude Code, Codex CLI, and Cursor (zero network calls, zero telemetry).",
+  "version": "0.5.0",
+  "publisher": "agent-guardrails",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "aguard.showSpendSummary",
+        "title": "aguard: Show Spend Summary"
+      },
+      {
+        "command": "aguard.undoLastSnapshot",
+        "title": "aguard: /undo Last Snapshot (Dry-Run Preview)"
+      },
+      {
+        "command": "aguard.refreshNow",
+        "title": "aguard: Refresh Spend Status"
+      }
+    ],
+    "configuration": {
+      "title": "aguard",
+      "properties": {
+        "aguard.binaryPath": {
+          "type": "string",
+          "default": "aguard",
+          "description": "Path to the local aguard CLI binary (requires aguard >= 0.3.0; >= 0.5.0 for routing badges)."
+        },
+        "aguard.homePath": {
+          "type": "string",
+          "default": "",
+          "description": "Override AGUARD_HOME directory (defaults to $AGUARD_HOME or ~/.agent-guardrails)."
+        },
+        "aguard.readMode": {
+          "type": "string",
+          "enum": ["auto", "wasm", "cli"],
+          "default": "auto",
+          "description": "Read-only state inspection mode: auto (WASM sql.js snapshot with CLI WAL fallback), wasm, or cli."
+        },
+        "aguard.pollIntervalSeconds": {
+          "type": "number",
+          "default": 5,
+          "minimum": 2,
+          "maximum": 300,
+          "description": "Status-bar polling interval in seconds (pauses automatically when window is unfocused)."
+        },
+        "aguard.showBreakerAlerts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show local VS Code notifications when breaker state transitions to warn, budget_trip, or loop_trip."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/sql.js": "^1.4.9",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

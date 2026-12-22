@@ -3,14 +3,12 @@ package proxy
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"sort"
-	"syscall"
 	"testing"
 	"time"
 
@@ -170,8 +168,6 @@ func TestProxySSEAddedLatencyNFR01(t *testing.T) {
 
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	var ru syscall.Rusage
-	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
 
 	t.Logf("NFR-01 SSE Latency (n=%d): direct p50=%v p99=%v | proxy p50=%v p95=%v p99=%v | added p50=%v p99=%v stream_p99=%v",
 		samples, p50Direct, p99Direct, p50Proxy, p95Proxy, p99Proxy, addedP50, addedP99, addedStreamP99)
@@ -192,7 +188,6 @@ func TestProxySSEAddedLatencyNFR01(t *testing.T) {
 	if ms.HeapAlloc > 40*1024*1024 {
 		t.Fatalf("NFR-03 HeapAlloc %.2f MB exceeded 40 MB budget", float64(ms.HeapAlloc)/(1024*1024))
 	}
-	_ = fmt.Sprint(ru.Maxrss)
 }
 
 func BenchmarkProxySSEThroughput(b *testing.B) {

@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/agent-guardrails/aguard/internal/redact"
@@ -108,7 +107,7 @@ func probeMCPStdio(ctx context.Context, name, cmdLine string) *MCPProbeResult {
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = isolatedProbeEnv(os.Environ())
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareProbeProc(cmd)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -138,9 +137,7 @@ func probeMCPStdio(ctx context.Context, name, cmdLine string) *MCPProbeResult {
 		pid = cmd.Process.Pid
 	}
 	killGroup := func() {
-		if pid > 0 {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		}
+		killProbeProc(pid)
 	}
 
 	// Send single JSON-RPC 2.0 initialize frame.
@@ -212,19 +209,7 @@ func probeMCPStdio(ctx context.Context, name, cmdLine string) *MCPProbeResult {
 	res.ResponseExcerpt = redact.Text(truncateBytes(stdoutBytes, MaxMCPBodyBytes))
 
 	if waitErr != nil {
-		var ee *exec.ExitError
-		if errors.As(waitErr, &ee) {
-			if ws, ok := ee.Sys().(syscall.WaitStatus); ok {
-				if ws.Signaled() {
-					res.Signal = ws.Signal().String()
-					res.ExitCode = 128 + int(ws.Signal())
-				} else {
-					res.ExitCode = ws.ExitStatus()
-				}
-			} else {
-				res.ExitCode = ee.ExitCode()
-			}
-		}
+		res.ExitCode, res.Signal = probeWaitExitInfo(waitErr)
 	}
 
 	if timedOut {

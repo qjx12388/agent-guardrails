@@ -36,8 +36,15 @@ func SetupCodex(opts Options) (*Result, error) {
 		rcPath = filepath.Join(home, ".zshrc")
 	case "bash":
 		rcPath = filepath.Join(home, ".bashrc")
+	case "powershell", "pwsh":
+		shell = "powershell"
+		if prof := strings.TrimSpace(os.Getenv("PROFILE")); prof != "" {
+			rcPath = prof
+		} else {
+			rcPath = filepath.Join(home, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1")
+		}
 	default:
-		return nil, fmt.Errorf("invalid --shell %q (expected zsh or bash)", opts.Shell)
+		return nil, fmt.Errorf("invalid --shell %q (expected zsh, bash, or powershell)", opts.Shell)
 	}
 
 	maxSess := strings.TrimSpace(opts.MaxSessionUSD)
@@ -55,8 +62,14 @@ func SetupCodex(opts Options) (*Result, error) {
 		return nil, fmt.Errorf("invalid --max-day-usd %q: %w", maxDay, err)
 	}
 
-	block := fmt.Sprintf("%s\ncodex-safe() {\n  %s && \\\n  aguard run --max-session-usd %s --max-day-usd %s -- codex \"$@\"\n}\n%s\n",
-		codexFenceStart, PreTurnCommand, maxSess, maxDay, codexFenceEnd)
+	var block string
+	if shell == "powershell" {
+		block = fmt.Sprintf("%s\nfunction codex-safe {\n  %s\n  if ($LASTEXITCODE -eq 0) {\n    aguard run --max-session-usd %s --max-day-usd %s -- codex @args\n  }\n}\n%s\n",
+			codexFenceStart, PreTurnCommand, maxSess, maxDay, codexFenceEnd)
+	} else {
+		block = fmt.Sprintf("%s\ncodex-safe() {\n  %s && \\\n  aguard run --max-session-usd %s --max-day-usd %s -- codex \"$@\"\n}\n%s\n",
+			codexFenceStart, PreTurnCommand, maxSess, maxDay, codexFenceEnd)
+	}
 
 	res := &Result{
 		Tool:   "codex",
@@ -138,9 +151,13 @@ func SetupCodex(opts Options) (*Result, error) {
 		res.Action = "installed"
 	}
 
+	reloadHint := fmt.Sprintf("reload shell: source %s", rcPath)
+	if shell == "powershell" {
+		reloadHint = fmt.Sprintf("reload PowerShell profile: . \"%s\"", rcPath)
+	}
 	res.Diff = block
 	res.Notes = append(res.Notes,
-		fmt.Sprintf("reload shell: source %s", rcPath),
+		reloadHint,
 		"CODEX_API_KEY and auth files were not modified",
 	)
 	if opts.DryRun {

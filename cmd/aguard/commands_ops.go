@@ -320,16 +320,8 @@ func collectDoctor(checkMCP bool) (bool, map[string]any) {
 		checks["config"] = map[string]any{"ok": true, "host": cfg.Host, "warnings": warnings}
 	}
 
-	// 2. Permissions check.
-	homePerm := ""
-	homeOK := false
-	if info, err := os.Stat(home); err == nil {
-		homePerm = fmt.Sprintf("%04o", info.Mode().Perm())
-		homeOK = info.Mode().Perm()&0o077 == 0
-	} else {
-		homePerm = "not_initialized"
-		homeOK = true // OK before init
-	}
+	// 2. Permissions check (POSIX 0700 or Windows owner-only NTFS DACL).
+	homePerm, homeOK := config.CheckSecureDir(home)
 	checks["permissions"] = map[string]any{"home": home, "mode": homePerm, "ok": homeOK}
 
 	// 3. CoW backend check.

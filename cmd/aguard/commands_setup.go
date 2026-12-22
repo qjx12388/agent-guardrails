@@ -23,7 +23,7 @@ func cmdSetup(args []string) int {
 	tool := strings.ToLower(strings.TrimSpace(args[0]))
 	fs := flag.NewFlagSet("setup "+tool, flag.ContinueOnError)
 	scope := fs.String("scope", "user", "claude-code scope: user|project")
-	shell := fs.String("shell", "", "codex shell rc: zsh|bash (default from $SHELL)")
+	shell := fs.String("shell", "", "codex shell rc: zsh|bash|powershell (default from $SHELL)")
 	port := fs.Int("port", config.DefaultProxyPort, "cursor loopback proxy port")
 	withTask := fs.Bool("with-task", false, "cursor: write/remove .vscode/tasks.json pre-turn snapshot task")
 	maxSession := fs.String("max-session-usd", config.DefaultMaxSessionUSD, "codex-safe() session USD cap")

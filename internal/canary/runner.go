@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/agent-guardrails/aguard/internal/breaker"
@@ -127,14 +126,7 @@ func Run(opts RunOptions) (*RunReport, error) {
 		killMu.Lock()
 		pid := int(activePGID.Load())
 		killMu.Unlock()
-		if pid <= 0 {
-			return
-		}
-		_ = syscall.Kill(-pid, syscall.SIGINT)
-		time.Sleep(150 * time.Millisecond)
-		_ = syscall.Kill(-pid, syscall.SIGTERM)
-		time.Sleep(150 * time.Millisecond)
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		killCanaryGroup(pid)
 	}
 
 	brk := breaker.New(breaker.Options{
@@ -673,7 +665,7 @@ func runAgentTrial(c Case, model, workDir, proxyBase, sessID string, timeout tim
 		cmd = exec.CommandContext(ctx, sub(c.Command[0]), args...)
 	}
 	cmd.Dir = workDir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareCanaryProc(cmd)
 	cmd.Env = buildCanaryEnv(os.Environ(), proxyBase, sessID, c.ID, model, c.Prompt)
 
 	stdoutBuf := &cappedBuffer{max: maxCapturedOutputBytes}
@@ -693,7 +685,7 @@ func runAgentTrial(c Case, model, workDir, proxyBase, sessID string, timeout tim
 	if waitErr != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				killCanaryGroupHard(cmd.Process.Pid)
 			}
 			return stdoutBuf.String(), fmt.Errorf("agent timed out after %s", timeout)
 		}

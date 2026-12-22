@@ -25,6 +25,7 @@ import (
 const (
 	BackendAPFSClonefile = "apfs_clonefile"
 	BackendReflink       = "reflink"
+	BackendReFSClone     = "refs_clone"
 	BackendCAS           = "cas"
 )
 
@@ -120,7 +121,10 @@ func SelectBackend(repoRoot, homeDir, requested, repoHash, snapID string) (backe
 
 	homeSnapBase := filepath.Join(homeDir, "snapshots", repoHash, snapID, "tree")
 	if b, sameVol, fsType, err := DetectNativeCoW(repoRoot, homeDir); err == nil && b != BackendCAS && sameVol {
-		if req == "auto" || req == b {
+		if req == "auto" && b != BackendReFSClone {
+			return b, homeSnapBase, nil
+		}
+		if req == b {
 			return b, homeSnapBase, nil
 		}
 	} else if err == nil && !sameVol && b == BackendCAS {
@@ -142,7 +146,7 @@ func SelectBackend(repoRoot, homeDir, requested, repoHash, snapID string) (backe
 		}
 	}
 
-	if req == BackendAPFSClonefile || req == BackendReflink {
+	if req == BackendAPFSClonefile || req == BackendReflink || req == BackendReFSClone {
 		warnings = append(warnings, fmt.Sprintf("snapshot_warn: requested backend %q unavailable on this repo/volume; falling back to cas", req))
 	}
 	return BackendCAS, BackendCAS, warnings
