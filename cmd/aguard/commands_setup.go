@@ -79,7 +79,7 @@ func cmdSetup(args []string) int {
 	}
 
 	if *asJSON {
-		out := map[string]any{"setup": res}
+		out := map[string]any{"schema_version": "1", "setup": res}
 		if doctorHealthy != nil {
 			out["doctor"] = map[string]any{"healthy": *doctorHealthy, "checks": doctorChecks}
 		}

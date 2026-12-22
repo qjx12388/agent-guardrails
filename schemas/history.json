@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/history.json",
+  "title": "aguard history --json",
+  "type": "object",
+  "required": ["schema_version", "snapshots"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ID", "RepoHash", "RepoPath", "Trigger", "CowBackend", "TreeSHA256", "FileCount", "ApparentBytes", "CreatedAt", "Keep", "Status"],
+        "properties": {
+          "ID": { "type": "string" },
+          "RepoHash": { "type": "string" },
+          "RepoPath": { "type": "string" },
+          "Trigger": { "type": "string" },
+          "CowBackend": { "type": "string" },
+          "StoragePath": { "type": "string" },
+          "TreeSHA256": { "type": "string" },
+          "FileCount": { "type": "integer", "minimum": 0 },
+          "ApparentBytes": { "type": "integer", "minimum": 0 },
+          "CreatedAt": { "type": "string" },
+          "Keep": { "type": "boolean" },
+          "Status": { "type": "string" },
+          "SessionCostND": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

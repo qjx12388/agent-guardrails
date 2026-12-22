@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/audit.json",
+  "title": "aguard audit --format json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "pricing_version",
+    "effective_date",
+    "row_count",
+    "total_billed_nd",
+    "total_direct_api_nd",
+    "total_direct_api_min_nd",
+    "total_direct_api_max_nd",
+    "total_markup_nd",
+    "effective_multiplier",
+    "p50_billed_nd",
+    "p95_billed_nd",
+    "max_billed_nd",
+    "max_to_p50_ratio",
+    "top_outliers"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "pricing_version": { "type": "string" },
+    "effective_date": { "type": "string" },
+    "row_count": { "type": "integer", "minimum": 0 },
+    "total_billed_nd": { "type": "integer" },
+    "total_direct_api_nd": { "type": "integer" },
+    "total_direct_api_min_nd": { "type": "integer" },
+    "total_direct_api_max_nd": { "type": "integer" },
+    "total_markup_nd": { "type": "integer" },
+    "effective_multiplier": { "type": "number" },
+    "p50_billed_nd": { "type": "integer" },
+    "p95_billed_nd": { "type": "integer" },
+    "max_billed_nd": { "type": "integer" },
+    "max_to_p50_ratio": { "type": "number" },
+    "missing_cache_note": { "type": "string" },
+    "subscription_note": { "type": "string" },
+    "top_outliers": { "type": ["array", "null"] },
+    "rows": { "type": "array" }
+  }
+}

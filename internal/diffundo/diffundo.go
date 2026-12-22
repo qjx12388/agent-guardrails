@@ -34,7 +34,8 @@ type FileChange struct {
 
 // DiffResult summarizes changes between a snapshot and current working tree.
 type DiffResult struct {
-	SnapshotID string       `json:"snapshot_id"`
+	SchemaVersion string       `json:"schema_version"`
+	SnapshotID    string       `json:"snapshot_id"`
 	RepoRoot   string       `json:"repo_root"`
 	Added      int          `json:"added"`
 	Modified   int          `json:"modified"`
@@ -63,6 +64,7 @@ type UndoAction struct {
 
 // UndoResult summarizes an undo run (or dry-run plan).
 type UndoResult struct {
+	SchemaVersion    string       `json:"schema_version"`
 	TargetSnapshotID string       `json:"target_snapshot_id"`
 	PreUndoID        string       `json:"pre_undo_snapshot_id,omitempty"`
 	DryRun           bool         `json:"dry_run"`
@@ -113,8 +115,9 @@ func Diff(homeDir, repoRoot string, st *store.Store, snap *store.Snapshot, pathG
 	sort.Strings(sorted)
 
 	res := &DiffResult{
-		SnapshotID: snap.ID,
-		RepoRoot:   repoRoot,
+		SchemaVersion: "1",
+		SnapshotID:    snap.ID,
+		RepoRoot:      repoRoot,
 	}
 	remainingLines := maxLines
 	if remainingLines <= 0 {
@@ -252,6 +255,7 @@ func Undo(opts UndoOptions) (*UndoResult, error) {
 	}
 
 	res := &UndoResult{
+		SchemaVersion:    "1",
 		TargetSnapshotID: target.ID,
 		DryRun:           opts.DryRun,
 	}

@@ -173,6 +173,7 @@ type SpendBreakdown struct {
 
 // SpendReport summarizes ledger totals and breaker events.
 type SpendReport struct {
+	SchemaVersion    string           `json:"schema_version"`
 	TotalCostND      int64            `json:"total_cost_nd"`
 	TotalCalls       int64            `json:"total_calls"`
 	BlockedCalls     int64            `json:"blocked_calls"`
@@ -188,7 +189,11 @@ type SpendReport struct {
 }
 
 // Open opens (or creates with 0600 perms) state.db, applies required WAL pragmas, and runs migrations.
+// Refuses to open or mutate databases whose schema version exceeds MaxMigrationVersion.
 func Open(dbPath string) (*Store, error) {
+	if _, err := checkDowngradeReadOnly(dbPath); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, fmt.Errorf("create db dir: %w", err)
 	}
@@ -239,136 +244,6 @@ func (s *Store) JournalMode() (string, error) {
 	var mode string
 	err := s.db.QueryRow("PRAGMA journal_mode;").Scan(&mode)
 	return mode, err
-}
-
-func (s *Store) migrate() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-		version    INTEGER PRIMARY KEY,
-		applied_at TEXT    NOT NULL
-	);`); err != nil {
-		return fmt.Errorf("create schema_migrations: %w", err)
-	}
-
-	var applied int
-	err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = 1").Scan(&applied)
-	if err != nil {
-		return err
-	}
-	if applied == 0 {
-		if err := s.migrateV1(); err != nil {
-			return err
-		}
-	}
-	if err := s.migrateV2(); err != nil {
-		return err
-	}
-	if err := s.migrateV3(); err != nil {
-		return err
-	}
-	return s.migrateV4()
-}
-
-func (s *Store) migrateV1() error {
-
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS snapshots (
-			id              TEXT    PRIMARY KEY,
-			repo_hash       TEXT    NOT NULL,
-			repo_path       TEXT    NOT NULL,
-			session_id      TEXT,
-			trigger         TEXT    NOT NULL,
-			cow_backend     TEXT    NOT NULL,
-			storage_path    TEXT    NOT NULL,
-			tree_sha256     TEXT    NOT NULL,
-			file_count      INTEGER NOT NULL,
-			apparent_bytes  INTEGER NOT NULL,
-			created_at      TEXT    NOT NULL,
-			keep            INTEGER NOT NULL DEFAULT 0,
-			status          TEXT    NOT NULL DEFAULT 'ready'
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_snapshots_repo_ts ON snapshots(repo_hash, created_at DESC);`,
-		`CREATE TABLE IF NOT EXISTS sessions (
-			id              TEXT    PRIMARY KEY,
-			repo_hash       TEXT    NOT NULL,
-			repo_path       TEXT    NOT NULL,
-			command_name    TEXT    NOT NULL,
-			started_at      TEXT    NOT NULL,
-			ended_at        TEXT,
-			exit_code       INTEGER,
-			signal_name     TEXT,
-			pre_snapshot_id TEXT,
-			max_prompt_nd   INTEGER NOT NULL,
-			max_session_nd  INTEGER NOT NULL,
-			max_day_nd      INTEGER NOT NULL,
-			total_cost_nd   INTEGER NOT NULL DEFAULT 0,
-			total_calls     INTEGER NOT NULL DEFAULT 0,
-			breaker_state   TEXT    NOT NULL DEFAULT 'ok',
-			FOREIGN KEY (pre_snapshot_id) REFERENCES snapshots(id) ON DELETE SET NULL
-		);`,
-		`CREATE TABLE IF NOT EXISTS api_calls (
-			id                 TEXT    PRIMARY KEY,
-			session_id         TEXT    NOT NULL,
-			day_bucket         TEXT    NOT NULL,
-			ts                 TEXT    NOT NULL,
-			provider           TEXT    NOT NULL,
-			model              TEXT    NOT NULL,
-			endpoint_path      TEXT    NOT NULL,
-			request_sha256     TEXT    NOT NULL,
-			http_status        INTEGER NOT NULL,
-			is_stream          INTEGER NOT NULL DEFAULT 0,
-			input_tokens       INTEGER NOT NULL DEFAULT 0,
-			output_tokens      INTEGER NOT NULL DEFAULT 0,
-			cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
-			cache_write_tokens INTEGER NOT NULL DEFAULT 0,
-			reasoning_tokens   INTEGER NOT NULL DEFAULT 0,
-			reserved_nd        INTEGER NOT NULL DEFAULT 0,
-			cost_nd            INTEGER NOT NULL DEFAULT 0,
-			usage_source       TEXT    NOT NULL,
-			pricing_source     TEXT    NOT NULL,
-			pricing_version    TEXT    NOT NULL,
-			duration_ms        INTEGER NOT NULL DEFAULT 0,
-			ttfb_ms            INTEGER,
-			blocked_reason     TEXT,
-			FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_api_calls_day ON api_calls(day_bucket, blocked_reason);`,
-		`CREATE INDEX IF NOT EXISTS idx_api_calls_session_ts ON api_calls(session_id, ts);`,
-		`CREATE INDEX IF NOT EXISTS idx_api_calls_hash_ts ON api_calls(session_id, request_sha256, ts);`,
-		`CREATE TABLE IF NOT EXISTS snapshot_files (
-			snapshot_id    TEXT    NOT NULL,
-			rel_path       TEXT    NOT NULL,
-			entry_type     TEXT    NOT NULL,
-			sha256         TEXT,
-			symlink_target TEXT,
-			size_bytes     INTEGER NOT NULL DEFAULT 0,
-			mode           INTEGER NOT NULL,
-			mtime_unix_ns  INTEGER NOT NULL,
-			PRIMARY KEY (snapshot_id, rel_path),
-			FOREIGN KEY (snapshot_id) REFERENCES snapshots(id) ON DELETE CASCADE
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_snapshot_files_sha ON snapshot_files(sha256) WHERE sha256 IS NOT NULL;`,
-		`CREATE TABLE IF NOT EXISTS pricing_versions (
-			version        TEXT PRIMARY KEY,
-			effective_date TEXT NOT NULL,
-			source_path    TEXT NOT NULL,
-			loaded_at      TEXT NOT NULL
-		);`,
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, stmt := range stmts {
-		if _, err := tx.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate v1 stmt: %w", err)
-		}
-	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // RecordPricingVersion upserts metadata about the loaded pricing table.
@@ -723,7 +598,7 @@ func (s *Store) SpendSummary(f SpendFilter) (*SpendReport, error) {
 		args = append(args, f.SinceTS)
 	}
 
-	rep := &SpendReport{}
+	rep := &SpendReport{SchemaVersion: "1"}
 	rows, err := s.db.Query(
 		`SELECT provider, model, COUNT(*),
 		        COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),

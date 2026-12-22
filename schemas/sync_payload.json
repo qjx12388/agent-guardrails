@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/sync_payload.json",
+  "title": "aguard sync outbound metadata-only payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "org_id",
+    "member_id",
+    "exported_at",
+    "calls",
+    "canary_summaries",
+    "policy_bundles"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "org_id": { "type": "string" },
+    "member_id": { "type": "string" },
+    "exported_at": { "type": "string" },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "ts",
+          "provider",
+          "model",
+          "requested_model",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "reasoning_tokens",
+          "cost_nd",
+          "usage_source",
+          "pricing_source",
+          "pricing_version",
+          "breaker_state"
+        ],
+        "properties": {
+          "session_id": { "type": "string" },
+          "ts": { "type": "string" },
+          "provider": { "type": "string" },
+          "model": { "type": "string" },
+          "requested_model": { "type": "string" },
+          "routed_reason": { "type": "string" },
+          "input_tokens": { "type": "integer", "minimum": 0 },
+          "output_tokens": { "type": "integer", "minimum": 0 },
+          "cache_read_tokens": { "type": "integer", "minimum": 0 },
+          "cache_write_tokens": { "type": "integer", "minimum": 0 },
+          "reasoning_tokens": { "type": "integer", "minimum": 0 },
+          "cost_nd": { "type": "integer", "minimum": 0 },
+          "usage_source": { "type": "string" },
+          "pricing_source": { "type": "string" },
+          "pricing_version": { "type": "string" },
+          "breaker_state": { "type": "string" },
+          "blocked_reason": { "type": "string" },
+          "repo_hash": { "type": "string" }
+        }
+      }
+    },
+    "canary_summaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run_id",
+          "suite_name",
+          "suite_sha256",
+          "model",
+          "pass_count",
+          "fail_count",
+          "skipped_count",
+          "budget_hit",
+          "cost_nd",
+          "duration_ms",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "run_id": { "type": "string" },
+          "suite_name": { "type": "string" },
+          "suite_sha256": { "type": "string" },
+          "model": { "type": "string" },
+          "pass_count": { "type": "integer", "minimum": 0 },
+          "fail_count": { "type": "integer", "minimum": 0 },
+          "skipped_count": { "type": "integer", "minimum": 0 },
+          "budget_hit": { "type": "boolean" },
+          "cost_nd": { "type": "integer", "minimum": 0 },
+          "duration_ms": { "type": "integer", "minimum": 0 },
+          "status": { "type": "string" },
+          "created_at": { "type": "string" }
+        }
+      }
+    },
+    "policy_bundles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bundle_id", "version", "sha256", "sig_verified", "applied_at"],
+        "properties": {
+          "bundle_id": { "type": "string" },
+          "version": { "type": "string" },
+          "sha256": { "type": "string" },
+          "sig_verified": { "type": "boolean" },
+          "key_id": { "type": "string" },
+          "applied_at": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -44,8 +44,8 @@ func TestMigrateV3ToV4PreservesData(t *testing.T) {
 	defer st.Close()
 
 	ver, err := st.SchemaVersion()
-	if err != nil || ver != 4 {
-		t.Fatalf("SchemaVersion = %d err=%v, want 4", ver, err)
+	if err != nil || ver != MaxMigrationVersion {
+		t.Fatalf("SchemaVersion = %d err=%v, want %d", ver, err, MaxMigrationVersion)
 	}
 
 	// Historical v3 row has empty requested_model in DB, interpreted by ListAPICalls as equal to model.

@@ -20,14 +20,15 @@ const (
 
 // Event represents one structured JSONL diagnostic line.
 type Event struct {
-	TS        string         `json:"ts"`
-	SessionID string         `json:"session_id"`
-	EventType string         `json:"event_type"`
-	Severity  string         `json:"severity"`
-	Component string         `json:"component"`
-	Message   string         `json:"message"`
-	Data      map[string]any `json:"data,omitempty"`
-	Redacted  bool           `json:"redacted"`
+	SchemaVersion string         `json:"schema_version,omitempty"`
+	TS            string         `json:"ts"`
+	SessionID     string         `json:"session_id"`
+	EventType     string         `json:"event_type"`
+	Severity      string         `json:"severity"`
+	Component     string         `json:"component"`
+	Message       string         `json:"message"`
+	Data          map[string]any `json:"data,omitempty"`
+	Redacted      bool           `json:"redacted"`
 }
 
 // Logger appends redacted JSONL diagnostic records for a single session.
@@ -76,14 +77,15 @@ func (l *Logger) Log(eventType, severity, component, message string, data map[st
 		}
 	}
 	ev := Event{
-		TS:        time.Now().UTC().Format(time.RFC3339Nano),
-		SessionID: l.sessionID,
-		EventType: eventType,
-		Severity:  severity,
-		Component: component,
-		Message:   redact.Text(message),
-		Data:      safeData,
-		Redacted:  true,
+		SchemaVersion: "1",
+		TS:            time.Now().UTC().Format(time.RFC3339Nano),
+		SessionID:     l.sessionID,
+		EventType:     eventType,
+		Severity:      severity,
+		Component:     component,
+		Message:       redact.Text(message),
+		Data:          safeData,
+		Redacted:      true,
 	}
 	b, err := json.Marshal(ev)
 	if err != nil {
@@ -112,11 +114,14 @@ func (l *Logger) Close() error {
 	return err
 }
 
-// RingBuffer keeps at most cap bytes of recent stderr output in memory.
+// RingBuffer keeps at most cap bytes of recent stderr output in memory,
+// redacting across chunk and wrap-around boundaries so secrets straddling
+// the 64 KB boundary can never leak unredacted.
 type RingBuffer struct {
-	mu  sync.Mutex
-	buf []byte
-	cap int
+	mu              sync.Mutex
+	buf             []byte
+	cap             int
+	inRedactedToken bool
 }
 
 // NewRingBuffer creates a bounded ring buffer (defaults to 64 KB).
@@ -127,31 +132,82 @@ func NewRingBuffer(maxBytes int) *RingBuffer {
 	return &RingBuffer{cap: maxBytes}
 }
 
-// Write appends p, trimming oldest bytes to stay within cap.
+func isTokenDelimiter(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '"' || b == '\'' || b == '&' || b == ';' || b == ',' || b == '}' || b == ']'
+}
+
+// Write appends p, redacting across the boundary before trimming oldest bytes
+// so secrets split across Write calls or wrapping past cap cannot leak.
 func (r *RingBuffer) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(p) >= r.cap {
-		r.buf = append(r.buf[:0], p[len(p)-r.cap:]...)
+
+	data := p
+	if r.inRedactedToken {
+		// Suppress continuation bytes of a secret token redacted on the prior boundary flush.
+		skip := 0
+		for skip < len(data) && !isTokenDelimiter(data[skip]) {
+			skip++
+		}
+		if skip == len(data) {
+			return len(p), nil
+		}
+		r.inRedactedToken = false
+		data = data[skip:]
+	}
+
+	if len(r.buf)+len(data) <= r.cap {
+		r.buf = append(r.buf, data...)
 		return len(p), nil
 	}
-	r.buf = append(r.buf, p...)
-	if len(r.buf) > r.cap {
-		drop := len(r.buf) - r.cap
-		r.buf = append(r.buf[:0], r.buf[drop:]...)
+
+	// Preserve up to r.cap bytes of context while redacting the full combined window
+	// before discarding head bytes so no secret straddling the wrap boundary escapes.
+	combined := make([]byte, 0, len(r.buf)+len(data))
+	combined = append(combined, r.buf...)
+	combined = append(combined, data...)
+	if len(combined) > r.cap*2 {
+		// Keep a generous overlap beyond r.cap so redaction sees complete prefixes before head drop.
+		const overlap = 4096
+		keepFrom := len(combined) - (r.cap + overlap)
+		if keepFrom < 0 {
+			keepFrom = 0
+		}
+		combined = combined[keepFrom:]
 	}
+
+	rawStr := string(combined)
+	redacted := redact.Text(rawStr)
+	if len(redacted) >= len(redact.Placeholder) && strings.HasSuffix(redacted, redact.Placeholder) {
+		r.inRedactedToken = true
+	}
+	redBytes := []byte(redacted)
+	if len(redBytes) > r.cap {
+		drop := len(redBytes) - r.cap
+		// Advance past any truncated fragment at the exact cut if it started mid-token?
+		// Wait: redaction already ran on the full combined window, so no secret prefix was lost.
+		redBytes = redBytes[drop:]
+	}
+	r.buf = append(r.buf[:0], redBytes...)
 	return len(p), nil
 }
 
-// Tail returns up to maxBytes of the most recent bytes, sanitized and redacted.
+// Tail returns up to maxBytes of the most recent bytes, redacting the ENTIRE
+// ring buffer first so secrets straddling the tail slice boundary cannot leak.
 func (r *RingBuffer) Tail(maxBytes int) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if maxBytes <= 0 || maxBytes > len(r.buf) {
-		maxBytes = len(r.buf)
+	if len(r.buf) == 0 {
+		return ""
 	}
-	slice := r.buf[len(r.buf)-maxBytes:]
-	return redact.Text(string(bytes.Clone(slice)))
+	full := redact.Text(string(bytes.Clone(r.buf)))
+	if maxBytes <= 0 || maxBytes >= len(full) {
+		return full
+	}
+	return full[len(full)-maxBytes:]
 }
 
 // MCPDiagnostic describes a matched MCP OAuth/handshake error or trap exit.

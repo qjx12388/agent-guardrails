@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/proxy_429.json",
+  "title": "aguard proxy HTTP 429 error envelope",
+  "type": "object",
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "code", "message"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["aguard_budget_exceeded", "aguard_loop_detected", "aguard_unknown_model"]
+            },
+            "code": { "type": "string" },
+            "message": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "status", "message"],
+          "properties": {
+            "code": { "type": "integer", "enum": [400, 429] },
+            "status": {
+              "type": "string",
+              "enum": ["RESOURCE_EXHAUSTED", "INVALID_ARGUMENT"]
+            },
+            "message": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

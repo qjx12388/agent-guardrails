@@ -52,6 +52,7 @@ type Row struct {
 
 // Report contains aggregate markup statistics and outlier analysis.
 type Report struct {
+	SchemaVersion       string  `json:"schema_version"`
 	PricingVersion      string  `json:"pricing_version"`
 	EffectiveDate       string  `json:"effective_date"`
 	RowCount            int     `json:"row_count"`
@@ -120,6 +121,7 @@ func Run(opts Options) (*Report, error) {
 	}
 
 	rep := &Report{
+		SchemaVersion:  "1",
 		PricingVersion: opts.Pricing.Version,
 		EffectiveDate:  opts.Pricing.EffectiveDate,
 		RowCount:       len(rows),

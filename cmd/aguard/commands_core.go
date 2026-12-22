@@ -404,11 +404,12 @@ func cmdProxyStatus(args []string) int {
 	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(map[string]any{
-			"running":    alive,
-			"pid":        st.PID,
-			"base_url":   st.BaseURL,
-			"session_id": st.SessionID,
-			"started_at": st.StartedAt,
+			"schema_version": "1",
+			"running":        alive,
+			"pid":            st.PID,
+			"base_url":       st.BaseURL,
+			"session_id":     st.SessionID,
+			"started_at":     st.StartedAt,
 		}, "", "  ")
 		fmt.Println(string(b))
 		return 0

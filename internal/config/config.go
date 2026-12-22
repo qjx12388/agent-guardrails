@@ -33,7 +33,22 @@ const (
 	DefaultMaxStorageMB       = 5120
 	DefaultMaxLogDays         = 30
 	DefaultAbortGraceS        = 2
+	DefaultSyncTokenEnv       = "AGUARD_SYNC_TOKEN"
 )
+
+// SyncConfig controls strictly opt-in, metadata-only Team Governance sync (Track A).
+// Enabled defaults to false; local .aguard.yaml or pulled bundles can NEVER enable sync
+// or raise tighter local limits.
+type SyncConfig struct {
+	Enabled          *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Endpoint         string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	OrgID            string `yaml:"org_id,omitempty" json:"org_id,omitempty"`
+	MemberID         string `yaml:"member_id,omitempty" json:"member_id,omitempty"`
+	IncludeRepoHash  *bool  `yaml:"include_repo_hash,omitempty" json:"include_repo_hash,omitempty"`
+	TokenEnv         string `yaml:"token_env,omitempty" json:"token_env,omitempty"`
+	BundleURL        string `yaml:"bundle_url,omitempty" json:"bundle_url,omitempty"`
+	CanaryWebhookURL string `yaml:"canary_webhook_url,omitempty" json:"canary_webhook_url,omitempty"`
+}
 
 // MCPServerConfig defines an optional opt-in MCP probe target for `aguard doctor --check-mcp`.
 type MCPServerConfig struct {
@@ -85,6 +100,7 @@ type Config struct {
 	MaxLogDays          int               `yaml:"max_log_days"`
 	MCPServers          []MCPServerConfig `yaml:"mcp_servers,omitempty"`
 	Routing             router.Config     `yaml:"routing,omitempty"`
+	Sync                SyncConfig        `yaml:"sync,omitempty"`
 
 	// Derived exact nanodollar caps (populated by Finalize).
 	MaxPromptND  int64 `yaml:"-"`
@@ -157,6 +173,11 @@ func Defaults(homeDir string) *Config {
 		MaxStorageMB:              DefaultMaxStorageMB,
 		MaxLogDays:                DefaultMaxLogDays,
 		Routing:                   router.Config{Enabled: boolPtr(false)},
+		Sync: SyncConfig{
+			Enabled:         boolPtr(false),
+			IncludeRepoHash: boolPtr(false),
+			TokenEnv:        DefaultSyncTokenEnv,
+		},
 	}
 	_ = c.Finalize()
 	return c
@@ -385,6 +406,30 @@ func mergeYAML(cfg *Config, data []byte) error {
 	if len(raw.Routing.Rules) > 0 {
 		cfg.Routing.Rules = append([]router.Rule(nil), raw.Routing.Rules...)
 	}
+	if raw.Sync.Enabled != nil {
+		cfg.Sync.Enabled = raw.Sync.Enabled
+	}
+	if raw.Sync.Endpoint != "" {
+		cfg.Sync.Endpoint = raw.Sync.Endpoint
+	}
+	if raw.Sync.OrgID != "" {
+		cfg.Sync.OrgID = raw.Sync.OrgID
+	}
+	if raw.Sync.MemberID != "" {
+		cfg.Sync.MemberID = raw.Sync.MemberID
+	}
+	if raw.Sync.IncludeRepoHash != nil {
+		cfg.Sync.IncludeRepoHash = raw.Sync.IncludeRepoHash
+	}
+	if raw.Sync.TokenEnv != "" {
+		cfg.Sync.TokenEnv = raw.Sync.TokenEnv
+	}
+	if raw.Sync.BundleURL != "" {
+		cfg.Sync.BundleURL = raw.Sync.BundleURL
+	}
+	if raw.Sync.CanaryWebhookURL != "" {
+		cfg.Sync.CanaryWebhookURL = raw.Sync.CanaryWebhookURL
+	}
 	return nil
 }
 
@@ -471,6 +516,24 @@ func applyRepoConfig(global *Config, data []byte, path string) ([]string, error)
 		mergedRouting, rw := router.MergeNonWidening(global.Routing, raw.Routing, path)
 		global.Routing = mergedRouting
 		warnings = append(warnings, rw...)
+	}
+	if raw.Sync.Enabled != nil && *raw.Sync.Enabled && !BoolOr(global.Sync.Enabled, false) {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot enable sync.enabled; ignored", path))
+	}
+	if raw.Sync.IncludeRepoHash != nil && *raw.Sync.IncludeRepoHash && !BoolOr(global.Sync.IncludeRepoHash, false) {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot enable sync.include_repo_hash; ignored", path))
+	}
+	if raw.Sync.Endpoint != "" && raw.Sync.Endpoint != global.Sync.Endpoint {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot override sync.endpoint; ignored", path))
+	}
+	if raw.Sync.BundleURL != "" && raw.Sync.BundleURL != global.Sync.BundleURL {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot override sync.bundle_url; ignored", path))
+	}
+	if raw.Sync.CanaryWebhookURL != "" && raw.Sync.CanaryWebhookURL != global.Sync.CanaryWebhookURL {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot override sync.canary_webhook_url; ignored", path))
+	}
+	if raw.Sync.TokenEnv != "" && raw.Sync.TokenEnv != global.Sync.TokenEnv {
+		warnings = append(warnings, fmt.Sprintf("config_cap_clamped: %s cannot override sync.token_env; ignored", path))
 	}
 	return warnings, nil
 }

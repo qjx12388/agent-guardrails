@@ -75,7 +75,11 @@ func cmdSnapshot(args []string) int {
 		fmt.Fprintf(os.Stderr, "[aguard] %s\n", w)
 	}
 	if *asJSON {
-		b, _ := json.MarshalIndent(res.Snapshot, "", "  ")
+		type snapshotOut struct {
+			SchemaVersion string `json:"schema_version"`
+			store.Snapshot
+		}
+		b, _ := json.MarshalIndent(snapshotOut{SchemaVersion: "1", Snapshot: res.Snapshot}, "", "  ")
 		fmt.Println(string(b))
 		return 0
 	}
@@ -118,7 +122,13 @@ func cmdHistory(args []string) int {
 		return 1
 	}
 	if *asJSON {
-		b, _ := json.MarshalIndent(snaps, "", "  ")
+		if snaps == nil {
+			snaps = []store.Snapshot{}
+		}
+		b, _ := json.MarshalIndent(map[string]any{
+			"schema_version": "1",
+			"snapshots":      snaps,
+		}, "", "  ")
 		fmt.Println(string(b))
 		return 0
 	}
@@ -439,12 +449,19 @@ func cmdGC(args []string) int {
 
 	sort.Strings(orphanObjects)
 	if *asJSON {
+		backups, _ := store.ListBackups(env.cfg.DBPath())
+		newestBackup := ""
+		if len(backups) > 0 {
+			newestBackup = backups[0].Name
+		}
 		b, _ := json.MarshalIndent(map[string]any{
-			"applied":             *apply,
-			"candidate_snapshots": len(candidateSnaps),
-			"orphan_blobs":        len(orphanObjects),
-			"old_logs":            len(oldLogs),
-			"reclaimable_bytes":   reclaimBytes,
+			"schema_version":         "1",
+			"applied":                *apply,
+			"candidate_snapshots":    len(candidateSnaps),
+			"orphan_blobs":           len(orphanObjects),
+			"old_logs":               len(oldLogs),
+			"reclaimable_bytes":      reclaimBytes,
+			"newest_backup_retained": newestBackup,
 		}, "", "  ")
 		fmt.Println(string(b))
 		return 0

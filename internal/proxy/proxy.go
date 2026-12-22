@@ -167,6 +167,17 @@ func (s *Server) Close(ctx context.Context) error {
 
 // ServeHTTP routes /_aguard/health, /openai/..., /anthropic/..., and /gemini/...
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !isAllowedLoopbackHost(r.Host) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]any{
+				"type":    "aguard_dns_rebinding_blocked",
+				"message": "forbidden Host header: loopback proxy accepts only localhost, 127.0.0.1, or ::1",
+			},
+		})
+		return
+	}
 	if r.URL.Path == "/_aguard/health" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -349,7 +360,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if decodeGzip && gzBuf.Len() > 0 {
 		if gr, gerr := gzip.NewReader(bytes.NewReader(gzBuf.Bytes())); gerr == nil {
-			if decoded, derr := io.ReadAll(io.LimitReader(gr, maxNonSSECapture)); derr == nil {
+			if decoded, derr := io.ReadAll(io.LimitReader(gr, maxRequestBodyBytes)); derr == nil {
 				acc.Feed(decoded)
 			}
 			_ = gr.Close()
@@ -428,6 +439,57 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			PricingSource:  costRes.PricingSource,
 		})
 	}
+}
+
+// isAllowedLoopbackHost prevents DNS rebinding attacks against the loopback proxy.
+// Permits empty Host, localhost, 127.0.0.1, and ::1 (bracketed or bare) with optional :port.
+func isAllowedLoopbackHost(rawHost string) bool {
+	h := strings.TrimSpace(rawHost)
+	if h == "" {
+		return true
+	}
+	host := h
+	if strings.HasPrefix(h, "[") {
+		if parsedHost, port, err := net.SplitHostPort(h); err == nil {
+			if port != "" && !isValidPortDigits(port) {
+				return false
+			}
+			host = parsedHost
+		} else {
+			host = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+			if strings.Contains(host, "]") {
+				return false
+			}
+		}
+	} else if strings.Count(h, ":") == 1 {
+		parsedHost, port, err := net.SplitHostPort(h)
+		if err != nil || (port != "" && !isValidPortDigits(port)) {
+			return false
+		}
+		host = parsedHost
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+func isValidPortDigits(port string) bool {
+	if len(port) == 0 || len(port) > 5 {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(port); i++ {
+		c := port[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n >= 1 && n <= 65535
 }
 
 func (s *Server) resolveRoute(reqPath string) (provider, upstream, stripped string, ok bool) {

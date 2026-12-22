@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/doctor.json",
+  "title": "aguard doctor --json",
+  "type": "object",
+  "required": ["schema_version", "healthy", "checks"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "healthy": { "type": "boolean" },
+    "checks": {
+      "type": "object",
+      "required": ["config", "permissions", "cow", "loopback_bind", "sqlite", "pricing", "agents"],
+      "properties": {
+        "config": { "type": "object" },
+        "permissions": { "type": "object" },
+        "cow": { "type": "object" },
+        "loopback_bind": { "type": "object" },
+        "sqlite": { "type": "object" },
+        "pricing": { "type": "object" },
+        "agents": { "type": "object" },
+        "mcp": { "type": "object" }
+      }
+    }
+  }
+}

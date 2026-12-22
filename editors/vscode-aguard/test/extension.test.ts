@@ -105,9 +105,12 @@ describe("vscode-aguard read-only state reader & safety-first undo", () => {
               breaker_events: [],
             });
           }
-          return JSON.stringify([
-            { ID: "snap_wal", CreatedAt: "2026-12-22T00:00:00Z", Trigger: "pre-turn", CowBackend: "cas", FileCount: 9 },
-          ]);
+          return JSON.stringify({
+            schema_version: "1",
+            snapshots: [
+              { ID: "snap_wal", CreatedAt: "2026-12-22T00:00:00Z", Trigger: "pre-turn", CowBackend: "cas", FileCount: 9 },
+            ],
+          });
         },
       });
       expect(state.source).toBe("cli");

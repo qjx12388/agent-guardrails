@@ -167,6 +167,7 @@ type DiffCaseEntry struct {
 
 // DiffReport summarizes drift between run1 (baseline) and run2 (candidate).
 type DiffReport struct {
+	SchemaVersion        string          `json:"schema_version"`
 	Run1ID               string          `json:"run1_id"`
 	Run2ID               string          `json:"run2_id"`
 	Run1Model            string          `json:"run1_model"`
@@ -202,6 +203,7 @@ func DiffRuns(r1 *store.CanaryRun, c1 []store.CanaryCaseResult, r2 *store.Canary
 	}
 
 	rep := &DiffReport{
+		SchemaVersion:        "1",
 		Run1ID:               r1.ID,
 		Run2ID:               r2.ID,
 		Run1Model:            r1.Model,

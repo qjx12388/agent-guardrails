@@ -98,8 +98,9 @@ type EffectiveField struct {
 
 // EffectivePolicy summarizes merged policy settings and recorded bundle provenance.
 type EffectivePolicy struct {
-	Fields  []EffectiveField           `json:"fields"`
-	Bundles []store.PolicyBundleRecord `json:"bundles,omitempty"`
+	SchemaVersion string                     `json:"schema_version"`
+	Fields        []EffectiveField           `json:"fields"`
+	Bundles       []store.PolicyBundleRecord `json:"bundles,omitempty"`
 }
 
 // ParseAndValidate strictly decodes a YAML policy bundle using KnownFields(true),
@@ -562,7 +563,7 @@ func ShowEffective(repoRoot string, st *store.Store) (*EffectivePolicy, error) {
 	if st != nil {
 		bundles, _ = st.ListPolicyBundles()
 	}
-	return &EffectivePolicy{Fields: fields, Bundles: bundles}, nil
+	return &EffectivePolicy{SchemaVersion: "1", Fields: fields, Bundles: bundles}, nil
 }
 
 func readYAMLKeys(path string) map[string]bool {

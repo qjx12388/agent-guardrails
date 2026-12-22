@@ -30,15 +30,22 @@ var sensitiveQueryParams = map[string]struct{}{
 }
 
 var (
-	reHeaderLine  = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|cookie|set-cookie)\s*[:=]\s*([^\r\n]+)`)
-	reBearer      = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}`)
-	reQueryParam  = regexp.MustCompile(`(?i)([?&;](?:key|api_key|token|access_token|client_secret|code)=)([^&#\s"']+)`)
-	reJWT         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b`)
-	reSkAnt       = regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{16,}`)
-	reSk          = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`)
-	reAIza        = regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{20,}`)
-	reGhp         = regexp.MustCompile(`\bghp_[A-Za-z0-9]{20,}`)
-	reFlagSecret  = regexp.MustCompile(`(?i)(--?(?:api[-_]?key|token|secret|password|auth)(?:=|\s+))([^\s"']+)`)
+	reHeaderLine       = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|cookie|set-cookie)\s*[:=]\s*([^\r\n]+)`)
+	reBearer           = regexp.MustCompile(`(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}`)
+	reQueryParam       = regexp.MustCompile(`(?i)([?&;](?:key|api_key|token|access_token|client_secret|code)=)([^&#\s"']+)`)
+	reJWT              = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+	reSkAnt            = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]{16,}`)
+	reSkProj           = regexp.MustCompile(`sk-proj-[A-Za-z0-9_-]{16,}`)
+	reSkSvcAcct        = regexp.MustCompile(`sk-svcacct-[A-Za-z0-9_-]{16,}`)
+	reSk               = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}`)
+	reXAI              = regexp.MustCompile(`xai-[A-Za-z0-9_-]{16,}`)
+	reAIza             = regexp.MustCompile(`AIza[A-Za-z0-9_-]{20,}`)
+	reGhp              = regexp.MustCompile(`ghp_[A-Za-z0-9]{20,}`)
+	reGitHubPAT        = regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`)
+	reMultilineJSON    = regexp.MustCompile(`(?is)("(?:api[_-]?key|x-api-key|x-goog-api-key|access[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|authorization|cookie)"\s*:\s*")((?:\\.|[^"\\])*)(")`)
+	reYAMLBlockSecret  = regexp.MustCompile(`(?im)^([ \t]*(?:api[_-]?key|x-api-key|x-goog-api-key|access[_-]?token|client[_-]?secret|private[_-]?key|secret|token|password|authorization|cookie)[ \t]*:[ \t]*[|>][+-]?[ \t]*\r?\n)((?:[ \t]+[^\r\n]*\r?\n?)+)`)
+	rePercentToken     = regexp.MustCompile(`[^\s"'&;?#]+%[0-9a-fA-F]{2}[^\s"'&;?#]*`)
+	reFlagSecret       = regexp.MustCompile(`(?i)(--?(?:api[-_]?key|token|secret|password|auth)(?:=|\s+))([^\s"']+)`)
 )
 
 // SanitizeUTF8 replaces invalid UTF-8 sequences and strips non-printable control
@@ -82,21 +89,60 @@ func hasControlBytes(s string) bool {
 	return false
 }
 
-// Text sanitizes UTF-8 and redacts known headers, query parameters, Bearer
-// values, JWTs, and provider API key shapes from arbitrary text.
-func Text(s string) string {
-	if s == "" {
-		return ""
-	}
-	out := SanitizeUTF8(s)
+func redactRawPatterns(s string) string {
+	out := reMultilineJSON.ReplaceAllString(s, "${1}"+Placeholder+"${3}")
+	out = reYAMLBlockSecret.ReplaceAllString(out, "${1}  "+Placeholder+"\n")
 	out = reHeaderLine.ReplaceAllString(out, "${1}: "+Placeholder)
 	out = reBearer.ReplaceAllString(out, "${1} "+Placeholder)
 	out = reQueryParam.ReplaceAllString(out, "${1}"+Placeholder)
 	out = reJWT.ReplaceAllString(out, Placeholder)
 	out = reSkAnt.ReplaceAllString(out, Placeholder)
+	out = reSkProj.ReplaceAllString(out, Placeholder)
+	out = reSkSvcAcct.ReplaceAllString(out, Placeholder)
 	out = reSk.ReplaceAllString(out, Placeholder)
+	out = reXAI.ReplaceAllString(out, Placeholder)
 	out = reAIza.ReplaceAllString(out, Placeholder)
 	out = reGhp.ReplaceAllString(out, Placeholder)
+	out = reGitHubPAT.ReplaceAllString(out, Placeholder)
+	return out
+}
+
+func redactPercentEncoded(s string) string {
+	if !strings.ContainsRune(s, '%') {
+		return s
+	}
+	return rePercentToken.ReplaceAllStringFunc(s, func(tok string) string {
+		decoded := tok
+		changed := false
+		for i := 0; i < 2; i++ {
+			next, err := url.PathUnescape(decoded)
+			if err != nil || next == decoded {
+				break
+			}
+			decoded = next
+			changed = true
+		}
+		if !changed {
+			return tok
+		}
+		red := redactRawPatterns(decoded)
+		if red != decoded {
+			return Placeholder
+		}
+		return tok
+	})
+}
+
+// Text sanitizes UTF-8 and redacts known headers, query parameters, Bearer
+// values, JWTs, multiline JSON/YAML secret values, percent-encoded secrets,
+// and provider API key shapes from arbitrary text.
+func Text(s string) string {
+	if s == "" {
+		return ""
+	}
+	out := SanitizeUTF8(s)
+	out = redactRawPatterns(out)
+	out = redactPercentEncoded(out)
 	return out
 }
 

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>aguard Team Governance Dashboard</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #182028;
+      --border: #2a3642;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1a3b27;
+      color: var(--accent);
+      border: 1px solid #2d6a42;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 28px;
+      display: grid;
+      gap: 20px;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    h1 { margin: 0; font-size: 20px; }
+    h2 { margin: 0 0 12px; font-size: 15px; color: var(--text); }
+    p { margin: 6px 0; color: var(--muted); font-size: 13px; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    input, button {
+      background: #0d1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    button { cursor: pointer; border-color: #2d6a42; color: var(--accent); font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .ok { color: var(--accent); }
+    .fail { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>aguard Team Governance Dashboard</h1>
+      <p>Metadata-only spend ledger, signed pull-only policy bundles, and canary regression alerts.</p>
+    </div>
+    <span class="badge">Flat $15–$29/seat/mo · 0% token markup · 0 prompt storage</span>
+  </header>
+  <main>
+    <section>
+      <h2>Connect Org View</h2>
+      <div class="controls">
+        <input id="orgInput" type="text" placeholder="org_id" />
+        <input id="tokenInput" type="password" placeholder="Bearer token (held in memory only)" />
+        <button id="loadBtn" type="button">Load Spend</button>
+        <button id="csvBtn" type="button">Export CSV</button>
+      </div>
+      <p id="statusMsg">Enter an org ID and bearer token to inspect metadata-only spend records.</p>
+    </section>
+    <section>
+      <h2>Spend Summary</h2>
+      <div id="summaryLine">No org loaded.</div>
+      <table>
+        <thead>
+          <tr><th>Provider</th><th>Model</th><th class="num">Calls</th><th class="num">Cost (USD)</th></tr>
+        </thead>
+        <tbody id="breakdownBody"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>By Member</h2>
+      <table>
+        <thead>
+          <tr><th>Member ID</th><th class="num">Calls</th><th class="num">Cost (USD)</th></tr>
+        </thead>
+        <tbody id="memberBody"></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Canary Regression Alerts</h2>
+      <table>
+        <thead>
+          <tr><th>Run ID</th><th>Model</th><th>Status</th><th class="num">Pass</th><th class="num">Fail</th><th class="num">Cost (USD)</th></tr>
+        </thead>
+        <tbody id="canaryBody"></tbody>
+      </table>
+    </section>
+  </main>
+  <script>
+    const fmtUSD = (nd) => "$" + (Number(nd || 0) / 1e9).toFixed(4);
+    const cell = (text, cls) => {
+      const td = document.createElement("td");
+      td.textContent = String(text ?? "");
+      if (cls) td.className = cls;
+      return td;
+    };
+    async function loadData() {
+      const org = document.getElementById("orgInput").value.trim();
+      const token = document.getElementById("tokenInput").value.trim();
+      const status = document.getElementById("statusMsg");
+      if (!org || !token) {
+        status.textContent = "Both org_id and bearer token are required.";
+        return;
+      }
+      const resp = await fetch("/v1/orgs/" + encodeURIComponent(org) + "/spend?format=json", {
+        headers: { Authorization: "Bearer " + token }
+      });
+      if (!resp.ok) {
+        status.textContent = "Request failed: HTTP " + resp.status;
+        return;
+      }
+      const data = await resp.json();
+      status.textContent = "Loaded " + org + " (billing=" + data.billing_model + ", token_markup_pct=" + data.token_markup_pct + "%)";
+      document.getElementById("summaryLine").textContent =
+        "Total Spend: " + fmtUSD(data.total_cost_nd) + " | Calls: " + data.total_calls + " | Blocked: " + data.blocked_calls;
+
+      const bdBody = document.getElementById("breakdownBody");
+      bdBody.replaceChildren();
+      for (const row of (data.by_provider_model || [])) {
+        const tr = document.createElement("tr");
+        tr.append(cell(row.provider), cell(row.model), cell(row.calls, "num"), cell(fmtUSD(row.cost_nd), "num"));
+        bdBody.append(tr);
+      }
+
+      const mBody = document.getElementById("memberBody");
+      mBody.replaceChildren();
+      for (const row of (data.by_member || [])) {
+        const tr = document.createElement("tr");
+        tr.append(cell(row.member_id), cell(row.calls, "num"), cell(fmtUSD(row.cost_nd), "num"));
+        mBody.append(tr);
+      }
+
+      const cBody = document.getElementById("canaryBody");
+      cBody.replaceChildren();
+      for (const row of (data.canary_alerts || [])) {
+        const tr = document.createElement("tr");
+        const stCls = row.status === "passed" ? "ok" : "fail";
+        tr.append(cell(row.run_id), cell(row.model), cell(row.status, stCls), cell(row.pass_count, "num"), cell(row.fail_count, "num"), cell(fmtUSD(row.cost_nd), "num"));
+        cBody.append(tr);
+      }
+    }
+    async function downloadCSV() {
+      const org = document.getElementById("orgInput").value.trim();
+      const token = document.getElementById("tokenInput").value.trim();
+      if (!org || !token) return;
+      const resp = await fetch("/v1/orgs/" + encodeURIComponent(org) + "/spend?format=csv", {
+        headers: { Authorization: "Bearer " + token }
+      });
+      if (!resp.ok) return;
+      const blob = new Blob([await resp.text()], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = org + "-spend.csv";
+      a.click();
+    }
+    document.getElementById("loadBtn").addEventListener("click", () => { loadData().catch(console.error); });
+    document.getElementById("csvBtn").addEventListener("click", () => { downloadCSV().catch(console.error); });
+  </script>
+</body>
+</html>

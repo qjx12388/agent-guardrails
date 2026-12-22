@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/db_status.json",
+  "title": "aguard db status --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "db_path",
+    "current_version",
+    "user_version",
+    "max_version",
+    "journal_mode",
+    "pending_versions",
+    "applied_migrations",
+    "backups"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "db_path": { "type": "string" },
+    "current_version": { "type": "integer", "minimum": 0 },
+    "user_version": { "type": "integer", "minimum": 0 },
+    "max_version": { "type": "integer", "minimum": 1 },
+    "journal_mode": { "type": "string" },
+    "pending_versions": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 }
+    },
+    "applied_migrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["version", "applied_at", "checksum"],
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "applied_at": { "type": "string" },
+          "checksum": { "type": "string" }
+        }
+      }
+    },
+    "backups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "name", "size_bytes", "mod_time"],
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "mod_time": { "type": "string" }
+        }
+      }
+    }
+  }
+}

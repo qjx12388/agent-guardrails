@@ -41,6 +41,7 @@ type MCPProbeOptions struct {
 
 // MCPProbeResult holds structured, strictly redacted MCP probe output.
 type MCPProbeResult struct {
+	SchemaVersion   string            `json:"schema_version,omitempty"`
 	Mode            string            `json:"mode"` // stdio|http
 	Name            string            `json:"name,omitempty"`
 	Target          string            `json:"target"`
@@ -78,10 +79,11 @@ func ProbeMCP(ctx context.Context, opts MCPProbeOptions) *MCPProbeResult {
 	rawURL := strings.TrimSpace(opts.URL)
 	if (stdio == "" && rawURL == "") || (stdio != "" && rawURL != "") {
 		return &MCPProbeResult{
-			Name:     opts.Name,
-			OK:       false,
-			Error:    "exactly one of stdio or url must be specified",
-			Redacted: true,
+			SchemaVersion: "1",
+			Name:          opts.Name,
+			OK:            false,
+			Error:         "exactly one of stdio or url must be specified",
+			Redacted:      true,
 		}
 	}
 	if stdio != "" {
@@ -94,7 +96,8 @@ func probeMCPStdio(ctx context.Context, name, cmdLine string) *MCPProbeResult {
 	start := time.Now()
 	argv := splitCommandLine(cmdLine)
 	res := &MCPProbeResult{
-		Mode:     "stdio",
+		SchemaVersion: "1",
+		Mode:          "stdio",
 		Name:     name,
 		Target:   strings.Join(redact.Args(argv), " "),
 		Redacted: true,
@@ -249,7 +252,8 @@ func probeMCPStdio(ctx context.Context, name, cmdLine string) *MCPProbeResult {
 func probeMCPHTTP(ctx context.Context, opts MCPProbeOptions, rawURL string) *MCPProbeResult {
 	start := time.Now()
 	res := &MCPProbeResult{
-		Mode:     "http",
+		SchemaVersion: "1",
+		Mode:          "http",
 		Name:     opts.Name,
 		Target:   redact.URL(rawURL),
 		Redacted: true,

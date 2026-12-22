@@ -285,7 +285,7 @@ async function readViaCLI(
   let latestSnapshot: SnapshotSummary | null = null;
   try {
     const histRaw = await execFn(binaryPath, ["history", "--limit", "1", "--json"], cwd);
-    const histJson = JSON.parse(histRaw) as Array<{
+    type HistEntry = {
       ID?: string;
       id?: string;
       CreatedAt?: string;
@@ -296,8 +296,14 @@ async function readViaCLI(
       cow_backend?: string;
       FileCount?: number;
       file_count?: number;
-    }>;
-    if (Array.isArray(histJson) && histJson[0]) {
+    };
+    const parsed = JSON.parse(histRaw) as HistEntry[] | { snapshots?: HistEntry[] };
+    const histJson = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.snapshots)
+        ? parsed.snapshots
+        : [];
+    if (histJson[0]) {
       const h = histJson[0];
       latestSnapshot = {
         id: h.ID ?? h.id ?? "",

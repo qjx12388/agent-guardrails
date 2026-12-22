@@ -13,6 +13,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/config"
 	"github.com/agent-guardrails/aguard/internal/pricing"
 	"github.com/agent-guardrails/aguard/internal/snapshot"
+	"github.com/agent-guardrails/aguard/internal/store"
 )
 
 func cmdCanary(args []string) int {
@@ -173,7 +174,13 @@ func cmdCanaryList(args []string) int {
 		return 1
 	}
 	if *asJSON {
-		b, _ := json.MarshalIndent(runs, "", "  ")
+		if runs == nil {
+			runs = []store.CanaryRun{}
+		}
+		b, _ := json.MarshalIndent(map[string]any{
+			"schema_version": "1",
+			"runs":           runs,
+		}, "", "  ")
 		fmt.Println(string(b))
 		return 0
 	}
@@ -268,6 +275,7 @@ func cmdPricingShow(args []string) int {
 
 	if *asJSON {
 		b, _ := json.MarshalIndent(map[string]any{
+			"schema_version": "1",
 			"version":        tbl.Version,
 			"effective_date": tbl.EffectiveDate,
 			"source_path":    tbl.SourcePath,

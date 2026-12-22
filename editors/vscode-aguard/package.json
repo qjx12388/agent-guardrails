@@ -2,7 +2,7 @@
   "name": "vscode-aguard",
   "displayName": "aguard — Local Spend & /undo Status",
   "description": "Read-only local-first spend firewall status bar and safe /undo preview for Claude Code, Codex CLI, and Cursor (zero network calls, zero telemetry).",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "publisher": "agent-guardrails",
   "engines": {
     "vscode": "^1.85.0"

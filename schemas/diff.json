@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/diff.json",
+  "title": "aguard diff --json",
+  "type": "object",
+  "required": ["schema_version", "snapshot_id", "repo_root", "added", "modified", "deleted", "mode_only", "changes"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "snapshot_id": { "type": "string" },
+    "repo_root": { "type": "string" },
+    "added": { "type": "integer", "minimum": 0 },
+    "modified": { "type": "integer", "minimum": 0 },
+    "deleted": { "type": "integer", "minimum": 0 },
+    "mode_only": { "type": "integer", "minimum": 0 },
+    "changes": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["rel_path", "kind"],
+        "properties": {
+          "rel_path": { "type": "string" },
+          "kind": { "type": "string", "enum": ["added", "modified", "deleted", "mode"] },
+          "old_type": { "type": "string" },
+          "new_type": { "type": "string" },
+          "old_size": { "type": "integer" },
+          "new_size": { "type": "integer" },
+          "old_mode": { "type": "integer" },
+          "new_mode": { "type": "integer" },
+          "is_binary": { "type": "boolean" },
+          "diff_text": { "type": "string" }
+        }
+      }
+    }
+  }
+}

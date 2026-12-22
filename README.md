@@ -11,7 +11,7 @@ Local-first **spend firewall** and **copy-on-write shadow-filesystem `/undo` saf
 - **Read-only VS Code / Cursor status-bar extension** (`editors/vscode-aguard/`: pure-WASM `sql.js` + CLI fallback, zero writes, zero network calls, safety-first `--dry-run` before `--yes` `/undo`).
 - **Windows `windows/amd64` Alpha** (CAS default + experimental `--cow-backend=refs_clone`, Windows Job Object kill, owner-only NTFS DACLs, PowerShell `codex-safe` setup — see [`docs/rfc-windows-ntfs.md`](docs/rfc-windows-ntfs.md)).
 
-> **v0.5.0-dev** implements `D1`–`D5` from [`plans/v0.5-plan.md`](plans/v0.5-plan.md) (SQLite schema `v4`: `requested_model`, `routed_reason`, `policy_bundles`). The 30-day public Validation Gate ADR is staged at [`docs/adr-001-v0.5-validation-gate.md`](docs/adr-001-v0.5-validation-gate.md) (`Status: Pending Day-30 Data` — no cloud SaaS code before Day-30 sign-off).
+> **v1.0.0** implements the frozen v1.x contract ([`docs/CONTRACT.md`](docs/CONTRACT.md), Draft 2020-12 [`schemas/`](schemas/)), forward-compatible checksummed SQLite migrations `v1..v5` (`aguard db status|verify|backup`), loopback DNS-rebinding & split-boundary secret-redaction hardening ([`docs/security-audit-v1.0.md`](docs/security-audit-v1.0.md) — external pen-test pending engagement), lifecycle/security policies ([`SUPPORT.md`](SUPPORT.md), [`SECURITY.md`](SECURITY.md), [`CHANGELOG.md`](CHANGELOG.md), [`docs/key-rotation.md`](docs/key-rotation.md)), and opt-in Track A Team Governance (`aguard sync` + flat-fee zero-markup `services/team-dashboard/`). See [`docs/adr-001-v0.5-validation-gate.md`](docs/adr-001-v0.5-validation-gate.md) for authorization and pending Day-30 public launch telemetry status.
 
 ## Platform Support Matrix
 
@@ -99,13 +99,17 @@ aguard diff
 aguard undo --dry-run
 aguard undo --yes
 
-# 7. Standalone loopback proxy, MCP diagnostics, ledger, audit, canary, pricing
+# 7. Standalone loopback proxy, MCP diagnostics, ledger, audit, canary, pricing, DB, opt-in sync
 aguard proxy start --port 18080
 aguard mcp probe --stdio "npx -y @modelcontextprotocol/server-filesystem ." --json
 aguard spend --today
 aguard audit --input billing.csv --format markdown --subscription-usd 20
 aguard canary run -f examples/aguard-canary.yaml --format table
 aguard pricing update --file ./pricing.yaml --verify-sig --sig-file ./pricing.yaml.sig
+aguard db status --json
+aguard db verify --json
+aguard db backup
+aguard sync --dry-run --org acme --member dev-1
 ```
 
 ### Exit Codes

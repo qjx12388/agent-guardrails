@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/qjx12388/agent-guardrails/schemas/gc.json",
+  "title": "aguard gc --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "applied",
+    "candidate_snapshots",
+    "orphan_blobs",
+    "old_logs",
+    "reclaimable_bytes",
+    "newest_backup_retained"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "applied": { "type": "boolean" },
+    "candidate_snapshots": { "type": "integer", "minimum": 0 },
+    "orphan_blobs": { "type": "integer", "minimum": 0 },
+    "old_logs": { "type": "integer", "minimum": 0 },
+    "reclaimable_bytes": { "type": "integer", "minimum": 0 },
+    "newest_backup_retained": { "type": "string" }
+  }
+}

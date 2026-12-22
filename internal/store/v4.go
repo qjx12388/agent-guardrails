@@ -1,7 +1,6 @@
 package store
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -14,53 +13,6 @@ type PolicyBundleRecord struct {
 	SigVerified bool   `json:"sig_verified"`
 	KeyID       string `json:"key_id,omitempty"`
 	AppliedAt   string `json:"applied_at"`
-}
-
-func (s *Store) migrateV4() error {
-	var applied int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = 4").Scan(&applied); err != nil {
-		return err
-	}
-	if applied > 0 {
-		return nil
-	}
-
-	existingCols, err := s.tableColumns("api_calls")
-	if err != nil {
-		return fmt.Errorf("inspect api_calls columns: %w", err)
-	}
-
-	var stmts []string
-	if !existingCols["requested_model"] {
-		stmts = append(stmts, `ALTER TABLE api_calls ADD COLUMN requested_model TEXT NOT NULL DEFAULT '';`)
-	}
-	if !existingCols["routed_reason"] {
-		stmts = append(stmts, `ALTER TABLE api_calls ADD COLUMN routed_reason TEXT;`)
-	}
-	stmts = append(stmts, `CREATE TABLE IF NOT EXISTS policy_bundles (
-		bundle_id    TEXT    PRIMARY KEY,
-		version      TEXT    NOT NULL,
-		source_path  TEXT    NOT NULL,
-		sha256       TEXT    NOT NULL,
-		sig_verified INTEGER NOT NULL DEFAULT 0,
-		key_id       TEXT    NOT NULL DEFAULT '',
-		applied_at   TEXT    NOT NULL
-	);`)
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, stmt := range stmts {
-		if _, err := tx.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate v4 stmt: %w", err)
-		}
-	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations(version, applied_at) VALUES(4, ?)", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // RecordPolicyBundle upserts provenance metadata for an applied policy bundle.

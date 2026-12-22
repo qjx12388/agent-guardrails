@@ -1,6 +1,7 @@
 bin/
 dist/
 *.db
+!internal/store/testdata/*.db
 *.db-wal
 *.db-shm
 .aguard-snapshots/

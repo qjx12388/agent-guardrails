@@ -205,3 +205,35 @@ func TestProxyStreamingAndPrivacyAndRedaction(t *testing.T) {
 		t.Fatalf("expected redacted Gemini key in proxy_error log:\n%s", logStr)
 	}
 }
+
+func TestProxyDNSRebindingHostValidation(t *testing.T) {
+	srv := &Server{
+		opts: Options{
+			SessionID: "s_host",
+			Pricing:   &pricing.Table{Version: "test"},
+		},
+	}
+
+	for _, bad := range []string{"evil.example.com", "evil.example.com:18080", "127.0.0.1.evil.com:18080", "0.0.0.0:18080", "169.254.169.254"} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18080/_aguard/health", nil)
+		req.Host = bad
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("Host %q: got status %d, want 403", bad, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "aguard_dns_rebinding_blocked") {
+			t.Errorf("Host %q: missing aguard_dns_rebinding_blocked in %s", bad, rec.Body.String())
+		}
+	}
+
+	for _, good := range []string{"", "localhost", "localhost:18080", "127.0.0.1", "127.0.0.1:18080", "::1", "[::1]:18080"} {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18080/_aguard/health", nil)
+		req.Host = good
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("Host %q: got status %d, want 200 (body=%s)", good, rec.Code, rec.Body.String())
+		}
+	}
+}

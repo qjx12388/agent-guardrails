@@ -48,8 +48,9 @@ type RunOptions struct {
 
 // RunReport summarizes a completed canary suite execution.
 type RunReport struct {
-	Run     store.CanaryRun          `json:"run"`
-	Results []store.CanaryCaseResult `json:"results"`
+	SchemaVersion string                   `json:"schema_version"`
+	Run           store.CanaryRun          `json:"run"`
+	Results       []store.CanaryCaseResult `json:"results"`
 }
 
 // ExitCode returns 42 if budget cap tripped, 1 if any case failed, else 0.
@@ -426,7 +427,7 @@ func Run(opts RunOptions) (*RunReport, error) {
 	if err := opts.Store.CreateCanaryRun(run, results); err != nil {
 		return nil, fmt.Errorf("persist canary run: %w", err)
 	}
-	return &RunReport{Run: run, Results: results}, nil
+	return &RunReport{SchemaVersion: "1", Run: run, Results: results}, nil
 }
 
 // cloneFixtureCoW snapshots fixtureDir via the existing CoW snapshot engine and clones

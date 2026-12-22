@@ -283,7 +283,7 @@ func cmdDoctor(args []string) int {
 
 	healthy, checks := collectDoctor(*checkMCP)
 	if *asJSON {
-		b, _ := json.MarshalIndent(map[string]any{"healthy": healthy, "checks": checks}, "", "  ")
+		b, _ := json.MarshalIndent(map[string]any{"schema_version": "1", "healthy": healthy, "checks": checks}, "", "  ")
 		fmt.Println(string(b))
 		if !healthy {
 			return 1

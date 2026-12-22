@@ -115,12 +115,13 @@ func cmdPolicyVerify(args []string) int {
 
 	if *asJSON {
 		out, _ := json.MarshalIndent(map[string]any{
-			"ok":           true,
-			"bundle_id":    b.BundleID,
-			"version":      b.Version,
-			"sha256":       shaHex,
-			"sig_verified": sigVerified,
-			"key_id":       keyID,
+			"schema_version": "1",
+			"ok":             true,
+			"bundle_id":      b.BundleID,
+			"version":        b.Version,
+			"sha256":         shaHex,
+			"sig_verified":   sigVerified,
+			"key_id":         keyID,
 		}, "", "  ")
 		fmt.Println(string(out))
 		return 0

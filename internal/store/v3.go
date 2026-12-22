@@ -23,60 +23,6 @@ type StatCacheEntry struct {
 	UpdatedAt   string
 }
 
-func (s *Store) migrateV3() error {
-	var applied int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version = 3").Scan(&applied); err != nil {
-		return err
-	}
-	if applied > 0 {
-		return nil
-	}
-
-	existingCols, err := s.tableColumns("pricing_versions")
-	if err != nil {
-		return fmt.Errorf("inspect pricing_versions columns: %w", err)
-	}
-
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS stat_cache (
-			repo_hash     TEXT    NOT NULL,
-			rel_path      TEXT    NOT NULL,
-			dev           INTEGER NOT NULL,
-			ino           INTEGER NOT NULL,
-			size_bytes    INTEGER NOT NULL,
-			mtime_unix_ns INTEGER NOT NULL,
-			mode          INTEGER NOT NULL,
-			sha256        TEXT    NOT NULL,
-			updated_at    TEXT    NOT NULL,
-			PRIMARY KEY (repo_hash, rel_path)
-		);`,
-	}
-	if !existingCols["sig_verified"] {
-		stmts = append(stmts, `ALTER TABLE pricing_versions ADD COLUMN sig_verified INTEGER NOT NULL DEFAULT 0;`)
-	}
-	if !existingCols["key_id"] {
-		stmts = append(stmts, `ALTER TABLE pricing_versions ADD COLUMN key_id TEXT NOT NULL DEFAULT '';`)
-	}
-	if !existingCols["sha256"] {
-		stmts = append(stmts, `ALTER TABLE pricing_versions ADD COLUMN sha256 TEXT NOT NULL DEFAULT '';`)
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, stmt := range stmts {
-		if _, err := tx.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate v3 stmt: %w", err)
-		}
-	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations(version, applied_at) VALUES(3, ?)", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func (s *Store) tableColumns(table string) (map[string]bool, error) {
 	rows, err := s.db.Query("PRAGMA table_info(" + table + ");")
 	if err != nil {

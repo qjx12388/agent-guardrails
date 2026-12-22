@@ -13,7 +13,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
-var version = "0.5.0-dev"
+var version = "1.0.0"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
@@ -70,6 +70,10 @@ func runCLI(args []string) int {
 		return cmdMCP(rest)
 	case "policy":
 		return cmdPolicy(rest)
+	case "db":
+		return cmdDB(rest)
+	case "sync":
+		return cmdSync(rest)
 	default:
 		fmt.Fprintf(os.Stderr, "aguard: unknown command %q\n\n", cmd)
 		printUsage()
@@ -87,6 +91,8 @@ Usage:
   aguard run [flags] -- <cmd> [args...]
   aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|refs_clone|cas>] [--workers N] [--no-stat-cache] [--keep]
   aguard policy export|verify|apply|show [flags]
+  aguard db status|verify|backup [--out <path>] [--json]
+  aguard sync [--dry-run] [--endpoint <url>] [--org <id>] [--member <id>] [--since <dur>] [--pull-bundle <url>] [--canary-webhook <url>] [--json]
   aguard spend [--today | --session <id> | --since <dur>] [--json]
   aguard audit --input <csv|json|session:id|ledger> [--provider <p>] [--format table|json|markdown] [flags]
   aguard history [--limit N] [--all] [--repo <path>] [--json]
