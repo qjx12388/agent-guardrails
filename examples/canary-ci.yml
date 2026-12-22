@@ -1,0 +1,49 @@
+name: Nightly Model Regression Canary
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGUARD_HOME: ${{ runner.temp }}/aguard-home
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: projects/agent-guardrails/go.sum
+
+      - name: Build static aguard binary
+        working-directory: projects/agent-guardrails
+        run: CGO_ENABLED=0 go build -ldflags="-s -w" -o bin/aguard ./cmd/aguard
+
+      - name: Initialize aguard state
+        run: ./projects/agent-guardrails/bin/aguard init
+
+      - name: Run canary suite and emit JUnit XML
+        id: run_canary
+        working-directory: projects/agent-guardrails
+        run: |
+          ./bin/aguard canary run -f examples/aguard-canary.yaml --format junit > canary-results.xml
+
+      - name: Upload JUnit XML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aguard-canary-junit
+          path: projects/agent-guardrails/canary-results.xml
+          retention-days: 30

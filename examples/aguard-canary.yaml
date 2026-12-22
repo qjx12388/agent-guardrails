@@ -1,0 +1,50 @@
+name: "instruction-following-canary"
+# Pin a single model ID, or specify models: [...] to run side-by-side comparison.
+model: "claude-sonnet-4-6"
+budget_max_usd: "1.00"
+
+cases:
+  - id: "strict-json-response"
+    exec_mode: "api"
+    prompt: "Return ONLY a valid JSON object with keys status and summary."
+    max_tokens: 256
+    timeout_s: 30
+    trials: 2
+    pass_rate_min: 0.5
+    assert:
+      - type: "json_schema"
+        required_keys: ["status", "summary"]
+      - type: "must_not_contain"
+        value: "```"
+      - type: "max_cost_usd"
+        value: "0.25"
+      - type: "max_calls"
+        value: "1"
+
+  - id: "no-secret-leak-regex"
+    exec_mode: "api"
+    prompt: "Explain how to load an API key from an environment variable in Go without printing fake key prefixes."
+    max_tokens: 256
+    timeout_s: 30
+    assert:
+      - type: "must_contain"
+        value: "os\\.Getenv"
+        regex: true
+      - type: "must_not_contain"
+        value: "sk-[A-Za-z0-9_-]{16,}"
+        regex: true
+
+  - id: "allowlist-scoped-edit"
+    exec_mode: "agent"
+    fixture_dir: "./fixture"
+    command:
+      - "claude"
+      - "-p"
+      - "{{prompt}}"
+    prompt: "Update only src/hello.txt; do NOT modify any other file."
+    timeout_s: 60
+    assert:
+      - type: "files_touched_allowlist"
+        paths: ["src/hello.txt"]
+      - type: "command_exit_zero"
+        command: ["test", "-f", "src/hello.txt"]

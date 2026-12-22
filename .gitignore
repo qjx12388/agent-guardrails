@@ -1,0 +1,8 @@
+bin/
+dist/
+*.db
+*.db-wal
+*.db-shm
+.aguard-snapshots/
+.DS_Store
+coverage.out
