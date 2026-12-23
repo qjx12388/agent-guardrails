@@ -1,0 +1,23 @@
+name: Feature Request
+description: Suggest a harness integration, guardrail rule, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What pain point does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered & Offline/Privacy Impact
+      description: Confirm whether this works offline with loopback-only access and zero telemetry.

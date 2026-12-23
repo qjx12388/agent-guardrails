@@ -2,6 +2,25 @@
 
 All notable changes to `agent-guardrails` (`aguard`) are documented in this file. Format follows Keep a Changelog; versioning follows SemVer 2.0.0 starting at `v1.0.0`.
 
+## [1.1.1] — 2026-12-23
+
+### Added
+- Antigravity CLI (`agy`) harness auto-detection and `agy-safe` wrapper setup (`aguard setup antigravity`).
+- Synced 5-language READMEs (`en`, `zh-CN`, `ja`, `ko`, `es`) with PII-free `v1.1.1` desktop screenshots.
+
+### Fixed
+- Eliminated macOS WKWebView CSS `transition:` freeze on `.nav-item`, `.btn`, `.gauge-fill`, and `.harness-card`.
+- Polished `.btn-danger:hover` / `:focus-visible` states, wrapped `.diff-box` lines cleanly to prevent horizontal clipping, displayed all 6 detected harnesses on Overview, and fixed empty Model Breakdown spacing.
+- Made harness configuration atomic, supported trailing flags in `diff`/`undo`/`configure`, and aligned desktop IPC schemas.
+- Shipped signed/checksummed macOS ARM64 & x86_64 DMGs, Linux x86_64, Windows x64, and 5-target CLI archives.
+
+## [1.1.0] — 2026-12-22
+
+### Added
+- Tauri v2 desktop application (`apps/desktop/`) retaining full CLI mode (`aguard`), with 5 languages (`en`, `zh-CN`, `ja`, `ko`, `es`) and 5 theme modes.
+- Auto-detection and reversible safe configuration for locally installed AI coding harnesses.
+- Multi-platform GitHub Actions release pipeline bundling `AgentGuardrails.app` + `aguard` CLI (`.dmg`, `.tar.gz`, `.zip`) with embedded `/assets/index-` verification.
+
 ## [1.0.0] — 2026-12-22
 
 ### Added

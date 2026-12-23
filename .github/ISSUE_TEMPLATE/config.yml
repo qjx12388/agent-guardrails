@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report (Private)
+    url: https://github.com/qjx12388/agent-guardrails/security/advisories/new
+    about: Report vulnerabilities privately instead of opening a public issue.
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/qjx12388/agent-guardrails/discussions
+    about: Ask usage questions or discuss harness integrations with the community.

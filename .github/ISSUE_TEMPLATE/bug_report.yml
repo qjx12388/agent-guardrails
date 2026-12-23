@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report a reproducible bug in aguard CLI, proxy, desktop app, or VS Code extension
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** include API keys, prompts, or unredacted secrets. For security issues, see [`SECURITY.md`](../../SECURITY.md).
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Component / Surface
+      options:
+        - aguard CLI / Proxy
+        - Desktop App (Tauri)
+        - VS Code Extension
+        - Harness Auto-Detection / Setup
+        - Team Dashboard Service
+        - Documentation / Packaging
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "e.g. v1.1.1 (from aguard version)"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS & Architecture
+      placeholder: "e.g. macOS 15 arm64, Ubuntu 24.04 x86_64, Windows 11 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run '...'
+        2. Observe '...'
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted Diagnostics (`aguard doctor` / logs)
+      render: text
