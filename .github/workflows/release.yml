@@ -72,7 +72,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            os: macos-latest
+            os: macos-15-intel
             target: aarch64-apple-darwin
             goarch: arm64
           - arch: x86_64
@@ -110,6 +110,13 @@ jobs:
           mkdir -p bin
           CGO_ENABLED=0 GOOS=darwin GOARCH="${{ matrix.goarch }}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target "${{ matrix.target }}"
+          file bin/aguard | grep -q "${{ matrix.arch }}"
+          TAURI_BIN="apps/desktop/src-tauri/target/${{ matrix.target }}/release/agent-guardrails-desktop"
+          file "$TAURI_BIN" | grep -q "${{ matrix.arch }}"
+          if strings "$TAURI_BIN" | grep -q "http://localhost:1430"; then
+            echo "ERROR: $TAURI_BIN was built in dev mode (missing tauri/custom-protocol)!" >&2
+            exit 1
+          fi
 
       - name: Assemble macOS DMG
         env:
@@ -168,7 +175,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/agent-guardrails-desktop.exe" "stage-win/AgentGuardrails.exe"
+          $winBin = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/agent-guardrails-desktop.exe"
+          if (Select-String -Path $winBin -SimpleMatch "http://localhost:1430" -Quiet) {
+            throw "Desktop binary built in dev mode (missing tauri/custom-protocol)!"
+          }
+          Copy-Item $winBin "stage-win/AgentGuardrails.exe"
           Copy-Item "bin/aguard.exe" "stage-win/aguard.exe"
           Copy-Item "README.md" "stage-win/README.md"
           $zipPath = "dist-release/AgentGuardrails-${ver}-windows-x64.zip"
@@ -221,6 +232,10 @@ jobs:
           mkdir -p bin dist-release stage-linux
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+          if strings apps/desktop/src-tauri/target/release/agent-guardrails-desktop | grep -q "http://localhost:1430"; then
+            echo "ERROR: Linux desktop binary built in dev mode (missing tauri/custom-protocol)!" >&2
+            exit 1
+          fi
           cp apps/desktop/src-tauri/target/release/agent-guardrails-desktop stage-linux/AgentGuardrails
           cp bin/aguard stage-linux/aguard
           cp packaging/linux/agent-guardrails.desktop stage-linux/agent-guardrails.desktop

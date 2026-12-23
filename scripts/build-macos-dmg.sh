@@ -82,6 +82,10 @@ for bin in "$AGUARD_BIN" "$TAURI_BIN"; do
     exit 1
   fi
 done
+if strings "$TAURI_BIN" | grep -q "http://localhost:1430"; then
+  echo "ERROR: $TAURI_BIN was built in dev mode (missing tauri/custom-protocol)!" >&2
+  exit 1
+fi
 
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aguard-dmg-stage.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
