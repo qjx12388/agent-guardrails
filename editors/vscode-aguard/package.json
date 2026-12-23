@@ -76,8 +76,8 @@
     "@types/node": "^22.10.0",
     "@types/sql.js": "^1.4.9",
     "@types/vscode": "^1.85.0",
-    "esbuild": "^0.24.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^5.1.2"
   }
 }
