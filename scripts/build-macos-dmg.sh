@@ -82,8 +82,8 @@ for bin in "$AGUARD_BIN" "$TAURI_BIN"; do
     exit 1
   fi
 done
-if strings "$TAURI_BIN" | grep -q "http://localhost:1430"; then
-  echo "ERROR: $TAURI_BIN was built in dev mode (missing tauri/custom-protocol)!" >&2
+if ! grep -a -q "/assets/index-" "$TAURI_BIN"; then
+  echo "ERROR: $TAURI_BIN is missing embedded frontend assets (tauri/custom-protocol)!" >&2
   exit 1
 fi
 

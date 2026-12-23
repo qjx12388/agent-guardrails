@@ -113,8 +113,8 @@ jobs:
           file bin/aguard | grep -q "${{ matrix.arch }}"
           TAURI_BIN="apps/desktop/src-tauri/target/${{ matrix.target }}/release/agent-guardrails-desktop"
           file "$TAURI_BIN" | grep -q "${{ matrix.arch }}"
-          if strings "$TAURI_BIN" | grep -q "http://localhost:1430"; then
-            echo "ERROR: $TAURI_BIN was built in dev mode (missing tauri/custom-protocol)!" >&2
+          if ! grep -a -q "/assets/index-" "$TAURI_BIN"; then
+            echo "ERROR: $TAURI_BIN is missing embedded frontend assets (tauri/custom-protocol)!" >&2
             exit 1
           fi
 
@@ -176,8 +176,8 @@ jobs:
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $winBin = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/agent-guardrails-desktop.exe"
-          if (Select-String -Path $winBin -SimpleMatch "http://localhost:1430" -Quiet) {
-            throw "Desktop binary built in dev mode (missing tauri/custom-protocol)!"
+          if (-not [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($winBin)).Contains("/assets/index-")) {
+            throw "Desktop binary is missing embedded frontend assets (tauri/custom-protocol)!"
           }
           Copy-Item $winBin "stage-win/AgentGuardrails.exe"
           Copy-Item "bin/aguard.exe" "stage-win/aguard.exe"
@@ -232,8 +232,8 @@ jobs:
           mkdir -p bin dist-release stage-linux
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
-          if strings apps/desktop/src-tauri/target/release/agent-guardrails-desktop | grep -q "http://localhost:1430"; then
-            echo "ERROR: Linux desktop binary built in dev mode (missing tauri/custom-protocol)!" >&2
+          if ! grep -a -q "/assets/index-" apps/desktop/src-tauri/target/release/agent-guardrails-desktop; then
+            echo "ERROR: Linux desktop binary is missing embedded frontend assets (tauri/custom-protocol)!" >&2
             exit 1
           fi
           cp apps/desktop/src-tauri/target/release/agent-guardrails-desktop stage-linux/AgentGuardrails
