@@ -1,14 +1,17 @@
-# `agent-guardrails` (`aguard`)
+# `agent-guardrails` (`aguard`) (v1.1.1)
 
 > **Languages:** [English](./README.md) · [简体中文](./README.zh-CN.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md) · **Español**
 
-Cortafuegos de **límite de gasto** y contenedor seguro **`/undo` con sistema de archivos copy-on-write (CoW)** de ejecución local para agentes de programación con IA (Claude Code, Codex CLI, Cursor BYOK y herramientas MCP/IDE).
+**Aplicación de escritorio (`AgentGuardrails`)**, **cortafuegos CLI de gasto (`aguard`)** y contenedor seguro **`/undo` con sistema de archivos copy-on-write (CoW)** de ejecución local para agentes de programación con IA.
 
+- **App de escritorio + CLI completo (`v1.1.1`):** Consola Tauri v2 + Preact/Vite (DMG macOS `<= 20 MiB`) que comparte el mismo motor `aguard`, con enlace rápido **`aguard` en `PATH`** desde Ajustes.
+- **5 idiomas y 5 temas visuales:** `English`, `简体中文`, `日本語`, `한국어`, `Español` · `Seguir sistema`, `Oscuro telemetría`, `Claro estudio`, `Consola ámbar`, `Alto contraste`.
+- **11 harnesses detectados automáticamente:** Validación atómica de IDs, vista previa de diffs censurada, copias `.aguard.bak` (`0600`) y reversión mediante `--uninstall`.
 - **Sin dependencia en la nube, sin TLS MITM en kernel y sin margen `%` sobre tokens.**
 - **Proxy inverso solo en loopback (`127.0.0.1`)** mediante `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` y `GEMINI_API_BASE`.
 - **Contabilidad exacta en nanodólares `int64` (`1 USD = 1e9`)** para OpenAI, Anthropic y Gemini.
 - **Instantáneas CoW independientes de Git** (`clonefile(2)` en APFS de macOS, `FICLONE` en Linux o almacenamiento CAS SHA-256).
-- **Enrutamiento alternativo opcional por presupuesto** (desactivado por defecto; reduce nivel dentro del mismo proveedor al alcanzar el umbral y mantiene el corte duro HTTP `429` / código `42` al `100%`).
+- **Enrutamiento alternativo opcional por presupuesto** (desactivado por defecto; mantiene el corte duro HTTP `429` / código `42` al `100%`).
 - **Paquetes de políticas firmados con Ed25519** y **extensión de solo lectura para VS Code / Cursor** (`editors/vscode-aguard/`).
 
 ## Propósito
@@ -17,21 +20,57 @@ Los agentes de programación con IA pueden agotar el presupuesto de API en bucle
 
 ## Casos de uso
 
-1. **Detener gasto descontrolado y bucles infinitos:** Protege Claude Code, Codex CLI o scripts con topes por prompt, sesión y día (`exit 42`) además de detección de bucles repetitivos (`exit 43`).
-2. **Recuperar archivos no rastreados (`/undo`):** Toma instantáneas CoW antes de cada turno, revisa el `diff` y restaura archivos modificados, eliminados o nuevos de forma segura.
-3. **Auditar exportaciones de facturación:** Compara CSV/JSON de proveedores contra tarifas directas en nanodólares (`aguard audit`).
-4. **Detectar regresiones de modelos y fallos MCP:** Ejecuta pruebas `aguard canary run` y diagnostica servidores MCP (`aguard mcp probe`) ocultando secretos automáticamente.
-5. **Gobernar equipos sin comisión sobre tokens:** Comparte paquetes `.aguard-bundle.yaml` firmados (los límites locales más estrictos siempre prevalecen) y sincroniza opcionalmente solo metadatos hacia el panel de tarifa plana.
+1. **Autodetectar y proteger agentes locales en un clic:** Escanea 11 harnesses CLI/IDE, revisa el diff censurado antes de escribir y revierte con `.aguard.bak` en cualquier momento.
+2. **Detener gasto descontrolado y bucles infinitos:** Protege Claude Code, Codex CLI, Antigravity CLI (`agy`) o scripts con topes por prompt, sesión y día (`exit 42`) además de detección de bucles repetitivos (`exit 43`).
+3. **Recuperar archivos no rastreados (`/undo`):** Toma instantáneas CoW antes de cada turno, revisa el `diff` y restaura archivos modificados, eliminados o nuevos de forma segura.
+4. **Auditar exportaciones de facturación:** Compara CSV/JSON de proveedores contra tarifas directas en nanodólares (`aguard audit`).
+5. **Detectar regresiones de modelos y fallos MCP:** Ejecuta pruebas `aguard canary run` y diagnostica servidores MCP (`aguard mcp probe`) ocultando secretos automáticamente.
+6. **Gobernar equipos sin comisión sobre tokens:** Comparte paquetes `.aguard-bundle.yaml` firmados (los límites locales más estrictos siempre prevalecen) y sincroniza opcionalmente solo metadatos hacia el panel de tarifa plana.
+
+## Harnesses compatibles (11 detectados automáticamente)
+
+| Harness | ID | Modo de integración | Notas |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `claude-code` | `hooks_and_proxy` | Hooks y proxy en `~/.claude/settings.json` |
+| **Codex CLI** | `codex` | `shell_wrapper` | Contenedor reversible `codex-safe` |
+| **Cursor** | `cursor` | `mcp_and_proxy` | Proxy local y configuración MCP |
+| **OpenCode** | `opencode` | `shell_wrapper` | Contenedor shell reversible |
+| **Kimi Code** | `kimi-code` | `shell_wrapper` | Contenedor shell reversible |
+| **Gemini CLI** | `gemini-cli` | `shell_wrapper` | Contenedor `GEMINI_API_BASE` |
+| **Antigravity CLI** | `antigravity-cli` | `shell_wrapper` | Detecta `agy`; contenedor reversible `agy-safe` |
+| **Windsurf** | `windsurf` | `proxy_env` | Variables de entorno de proxy |
+| **Aider** | `aider` | `shell_wrapper` | Contenedor shell reversible |
+| **Cline / Continue** | `cline` | `proxy_env` | Variables de entorno de proxy |
+| **Goose** | `goose` | `shell_wrapper` | Contenedor shell reversible |
 
 ## Capturas de pantalla
+
+| App de escritorio (`AgentGuardrails` v1.1.1): resumen, límites, 5 idiomas y 5 temas | App de escritorio: 11 harnesses y diff censurado de `agy-safe` |
+| :---: | :---: |
+| ![Resumen de escritorio AgentGuardrails](docs/screenshots/desktop-overview.png) | ![Vista de harnesses y vista previa diff de Antigravity CLI](docs/screenshots/desktop-harnesses.png) |
 
 | Flujo CLI local: instantánea, diff, `/undo --dry-run`, estado DB y sincronización | Panel opcional de gobernanza (tarifa plana, `0%` margen, `0` prompts guardados) |
 | :---: | :---: |
 | ![Captura del flujo CLI de aguard](docs/screenshots/cli-workflow.png) | ![Captura del panel de gobernanza de equipos de aguard](docs/screenshots/team-dashboard.png) |
 
+## Novedades en `v1.1.0` y `v1.1.1`
+
+- **App de escritorio (Tauri v2 + Preact/Vite):** Monitor de presupuesto, detección de harnesses con panel diff, instantáneas CoW con `/undo --dry-run`, control de proxy y MCP, enlace `aguard` en `PATH` y `doctor`, con **5 idiomas** y **5 temas**.
+- **Soporte Antigravity CLI (`agy`):** 11.º harness detectado automáticamente con contenedor reversible `agy-safe`.
+- **Correcciones `v1.1.1`:** Flags al final del comando, bloqueo de `undo` sobre `/`, validación atómica de IDs, sondas ampliadas en `doctor --json`, IPC asíncrono, alineación de esquemas y correcciones visuales WKWebView (transiciones, botón `Stop Proxy` y ajuste de líneas largas).
+
 ## Ejemplos
 
-### 1. Compilar e inicializar (entorno aislado)
+### 1. Detectar y configurar harnesses (`aguard harness`)
+```bash
+aguard harness detect
+aguard harness configure antigravity-cli --dry-run
+aguard harness configure --all-detected --dry-run
+aguard harness configure --all-detected
+aguard harness configure antigravity-cli --uninstall
+```
+
+### 2. Compilar e inicializar (entorno aislado)
 ```bash
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/aguard ./cmd/aguard
 export PATH="$PWD/bin:$PATH"
@@ -41,7 +80,7 @@ aguard init --with-ignore
 aguard doctor
 ```
 
-### 2. Ejecutar un agente con límites y usar `/undo`
+### 3. Ejecutar un agente con límites y usar `/undo`
 ```bash
 aguard run --max-prompt-usd 1.00 --max-session-usd 5.00 --max-day-usd 25.00 -- claude
 
@@ -51,7 +90,7 @@ aguard undo --dry-run
 aguard undo --yes
 ```
 
-### 3. Configuración reversible y auditorías
+### 4. Configuración reversible, auditorías y proxy
 ```bash
 aguard setup claude-code --scope user --dry-run   # redacta secretos en la vista previa
 aguard setup claude-code --scope user             # crea copia .aguard.bak
@@ -62,30 +101,23 @@ aguard spend --today
 aguard audit --input billing.csv --format markdown --subscription-usd 20
 aguard mcp probe --stdio "npx -y @modelcontextprotocol/server-filesystem ." --json
 aguard canary run -f examples/aguard-canary.yaml --format table
-```
 
-### 4. Políticas, base de datos y sincronización opcional
-```bash
 aguard policy export -o .aguard-bundle.yaml --include-routing
-aguard policy verify -f .aguard-bundle.yaml --sig-file .aguard-bundle.yaml.sig --pubkey <key_id:b64>
-aguard policy apply -f .aguard-bundle.yaml --scope repo --verify-sig
 aguard db status --json && aguard db verify --json && aguard db backup
-
-# Revisa el JSON exacto (solo metadatos) antes de enviarlo
 aguard sync --dry-run --org acme --member dev-alice
-
-go build -o bin/aguard-team-server ./services/team-dashboard/cmd/aguard-team-server
-AGUARD_TEAM_TOKEN="demo-token" ./bin/aguard-team-server --addr 127.0.0.1:18400 --org acme
-AGUARD_TEAM_TOKEN="demo-token" aguard sync --endpoint http://127.0.0.1:18400/v1/sync --org acme --member dev-alice --token-env AGUARD_TEAM_TOKEN --json
+aguard proxy start --port 18080 && aguard proxy status --json && aguard proxy stop
 ```
 
-### 5. Proxy local independiente y actualización firmada de precios
-```bash
-aguard proxy start --port 18080
-aguard proxy status --json
-aguard proxy stop
+## Descargas y compilación local
 
-aguard pricing update --file ./pricing.yaml --verify-sig --sig-file ./pricing.yaml.sig
+Descarga **`v1.1.1`** desde [GitHub Releases](https://github.com/qjx12388/agent-guardrails/releases) (`AgentGuardrails-1.1.1-arm64.dmg`, `x86_64.dmg`, `windows-x64.zip`, `linux-x86_64.tar.gz`, 5 binarios CLI y `SHA256SUMS.txt`).
+
+```bash
+sh scripts/install.sh --version v1.1.1 --install-dir ~/.local/bin
+
+# App de escritorio y DMG macOS
+cd apps/desktop && npm ci && npm run check-i18n && npm run typecheck && npm run build
+cd ../.. && ./scripts/build-macos-dmg.sh --version 1.1.1
 ```
 
 ## Pruebas y documentación
@@ -102,7 +134,7 @@ go test -count=1 -v ./internal/proxy ./internal/snapshot -run 'TestProxySSEAdded
 
 ## Códigos de salida
 
-`0` éxito · `1` error de ejecución/firma/aserción · `2` argumento o configuración insegura · `42` límite de gasto alcanzado · `43` bucle detectado
+`0` éxito · `1` error de ejecución/firma/aserción · `2` argumento o configuración insegura (no loopback, `undo` en `/`, etc.) · `42` límite de gasto alcanzado · `43` bucle detectado
 
 ## Limitación conocida
 
