@@ -386,3 +386,18 @@ func TestFrozenContractProxy429HeadersAndExit42And43(t *testing.T) {
 		t.Fatalf("expected loop trip 429/43, got status=%d tripCode=%d", r2.StatusCode, loopCode.Load())
 	}
 }
+
+func TestHarnessDetectContractSchema(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGUARD_HOME", filepath.Join(home, ".aguard"))
+
+	code, stdout := captureStdout(t, func() int {
+		return runCLI([]string{"harness", "detect", "--json"})
+	})
+	if code != 0 {
+		t.Fatalf("harness detect --json exited %d: stdout=%s", code, stdout)
+	}
+	schemaPath := filepath.Join("..", "..", "schemas", "harness_detect.json")
+	validateAgainstSchema(t, schemaPath, []byte(stdout))
+}

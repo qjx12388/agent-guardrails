@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-guardrails.local/schemas/harness_detect.json",
+  "title": "aguard harness detect --json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "platform",
+    "proxy_port",
+    "detected_count",
+    "configured_count",
+    "harnesses"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "platform": { "type": "string" },
+    "proxy_port": { "type": "integer", "minimum": 1 },
+    "detected_count": { "type": "integer", "minimum": 0 },
+    "configured_count": { "type": "integer", "minimum": 0 },
+    "harnesses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "category",
+          "installed",
+          "config_exists",
+          "status",
+          "integration_mode",
+          "capabilities"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "category": { "type": "string", "enum": ["cli_agent", "ide_agent", "editor_extension"] },
+          "installed": { "type": "boolean" },
+          "binary_path": { "type": "string" },
+          "app_bundle_path": { "type": "string" },
+          "version": { "type": "string" },
+          "config_path": { "type": "string" },
+          "config_exists": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["configured", "partial", "not_configured", "not_installed"] },
+          "integration_mode": { "type": "string" },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "backup_path": { "type": "string" },
+          "notes": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

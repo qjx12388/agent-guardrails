@@ -66,6 +66,8 @@ func runCLI(args []string) int {
 		return cmdHooks(rest)
 	case "setup":
 		return cmdSetup(rest)
+	case "harness":
+		return cmdHarness(rest)
 	case "mcp":
 		return cmdMCP(rest)
 	case "policy":
@@ -87,6 +89,7 @@ func printUsage() {
 Usage:
   aguard init [--with-ignore]
   aguard setup claude-code|codex|cursor [--scope user|project] [--shell zsh|bash|powershell] [--port N] [--with-task] [--dry-run] [--uninstall]
+  aguard harness detect|status|configure [<id>... | --all-detected] [--dry-run] [--uninstall] [--port N] [--json]
   aguard proxy start|stop|status [flags]
   aguard run [flags] -- <cmd> [args...]
   aguard snapshot [--label <trigger>] [--repo <path>] [--cow-backend <auto|apfs_clonefile|reflink|refs_clone|cas>] [--workers N] [--no-stat-cache] [--keep]
