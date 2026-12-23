@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -693,9 +694,12 @@ func storeCASObject(objectsDir, srcPath string) (string, int64, error) {
 		_ = tmp.Close()
 		return "", 0, err
 	}
-	if err := tmp.Chmod(0o400); err != nil {
-		_ = tmp.Close()
-		return "", 0, err
+	// Skip 0400 on Windows: FILE_ATTRIBUTE_READONLY blocks concurrent rename dedup and os.RemoveAll/GC.
+	if runtime.GOOS != "windows" {
+		if err := tmp.Chmod(0o400); err != nil {
+			_ = tmp.Close()
+			return "", 0, err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return "", 0, err
@@ -712,6 +716,9 @@ func storeCASObject(objectsDir, srcPath string) (string, int64, error) {
 		return "", 0, err
 	}
 	if err := os.Rename(tmpName, dst); err != nil {
+		if _, statErr := os.Stat(dst); statErr == nil {
+			return shaHex, n, nil
+		}
 		return "", 0, err
 	}
 	cleanup = false

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -36,8 +37,11 @@ func TestUpdateFromFileAtomicAndRejectInvalid(t *testing.T) {
 		t.Fatalf("version = %q, want 2026-12-22", tbl.Version)
 	}
 	fi, err := os.Stat(dest)
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("dest perms = %v err=%v, want 0600", fi.Mode().Perm(), err)
+	if err != nil {
+		t.Fatalf("stat dest: %v", err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("dest perms = %v, want 0600", fi.Mode().Perm())
 	}
 
 	// Corrupt source must fail without overwriting existing valid pricing.yaml.

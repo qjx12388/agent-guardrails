@@ -3,6 +3,7 @@ package snapshot
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 )
 
 func TestStatCacheRacyWindowAndInvalidation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("stat_cache requires POSIX dev/ino metadata (stat_unix.go)")
+	}
 	repo := t.TempDir()
 	repo, _ = DetectRepoRoot(repo)
 	home := filepath.Join(t.TempDir(), "home")
