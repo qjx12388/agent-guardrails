@@ -59,7 +59,7 @@ jobs:
           cp docs/rfc-windows-ntfs.md "$stage/docs/"
           (cd "$stage" && zip -r "../dist-release/aguard_${VERSION}_windows_amd64.zip" .)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cli-packages
           path: dist-release/*
@@ -132,7 +132,7 @@ jobs:
             --version "$VERSION" \
             --output "dist-release/AgentGuardrails-${VERSION}-${{ matrix.arch }}.dmg"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
           path: dist-release/*.dmg
@@ -190,7 +190,7 @@ jobs:
             throw "Artifact $zipPath size $size exceeds 20 MiB budget!"
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
           path: dist-release/*
@@ -247,7 +247,7 @@ jobs:
           echo "$out size: $size bytes"
           test "$size" -le 20971520
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-x64
           path: dist-release/*
