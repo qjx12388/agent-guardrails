@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.1"; fi
           mkdir -p dist-release
 
           for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
@@ -106,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.1"; fi
           mkdir -p bin
           CGO_ENABLED=0 GOOS=darwin GOARCH="${{ matrix.goarch }}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target "${{ matrix.target }}"
@@ -124,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.1"; fi
           mkdir -p dist-release
           ./scripts/build-macos-dmg.sh \
             --skip-build \
@@ -166,7 +166,7 @@ jobs:
       - name: Build CLI, desktop binary & zip bundle
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.1.0" }
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.1.1" }
           $env:CGO_ENABLED = "0"
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
@@ -228,7 +228,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.1"; fi
           mkdir -p bin dist-release stage-linux
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
           cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml

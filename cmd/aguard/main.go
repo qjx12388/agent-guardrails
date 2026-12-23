@@ -13,7 +13,7 @@ import (
 	"github.com/agent-guardrails/aguard/internal/store"
 )
 
-var version = "1.1.0"
+var version = "1.1.1"
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))

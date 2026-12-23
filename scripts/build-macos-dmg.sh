@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MAX_DMG_BYTES=$((20 * 1024 * 1024))
 
-VERSION="1.1.0"
+VERSION="1.1.1"
 TARGET=""
 GOARCH=""
 SKIP_BUILD=0
@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--version 1.1.0] [--target rust-triple] [--goarch arm64|amd64] [--skip-build] [--output path.dmg]"
+      echo "Usage: $0 [--version 1.1.1] [--target rust-triple] [--goarch arm64|amd64] [--skip-build] [--output path.dmg]"
       exit 0
       ;;
     *)

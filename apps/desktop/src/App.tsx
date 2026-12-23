@@ -212,7 +212,7 @@ export function App() {
 
         <div class="sidebar-foot">
           <span class="dot ok" />
-          <span>v1.1.0 · {t(locale, 'cowReady')}</span>
+          <span>v1.1.1 · {t(locale, 'cowReady')}</span>
         </div>
       </aside>
 
