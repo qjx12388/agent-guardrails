@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'" />
+  <meta name="referrer" content="no-referrer" />
+  <title>agent-guardrails (aguard) — Local-First AI Coding Agent Spend Firewall</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1116;
+        --surface: #121b22;
+        --border: #22303c;
+        --text: #edf2f7;
+        --muted: #94a3b8;
+        --accent: #34d399;
+        --code-bg: #070b0f;
+        --code-fg: #d1fae5;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 36px; }
+    .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+    .brand span { color: var(--muted); font-weight: 500; font-size: 14px; margin-left: 6px; }
+    .lang-btn {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    }
+    h1 { font-size: clamp(28px, 4.5vw, 42px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -0.03em; }
+    .lead { color: var(--muted); font-size: 17px; max-width: 740px; margin: 0 0 24px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+    .badge {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-weight: 600;
+    }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+    .btn {
+      display: inline-block; text-decoration: none; font-weight: 600; font-size: 14px;
+      padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text);
+    }
+    .btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
+    .install-box {
+      background: var(--code-bg); color: var(--code-fg); border-radius: 12px;
+      padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13.5px; overflow-x: auto; margin-bottom: 32px; line-height: 1.75;
+    }
+    .install-box .c { color: #64748b; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 32px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .card h2 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 32px; }
+    figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    figure img { width: 100%; height: auto; display: block; }
+    figcaption { padding: 10px 12px; font-size: 12.5px; color: var(--muted); }
+    footer { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 18px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">agent-guardrails <span>v1.1.1</span></div>
+      <button id="langToggle" class="lang-btn" type="button">中文</button>
+    </header>
+
+    <h1 data-en="Stop runaway AI agent spend. Roll back any turn instantly."
+        data-zh="阻止 AI 编程代理失控烧钱，随时一键回滚任意回合。">Stop runaway AI agent spend. Roll back any turn instantly.</h1>
+    <p class="lead"
+       data-en="Local-first spend firewall, copy-on-write /undo snapshots, and Tauri desktop control center for Claude Code, Codex CLI, Cursor, Gemini CLI, OpenCode, and Antigravity CLI — zero cloud dependency, zero TLS MITM, zero token markup."
+       data-zh="面向 Claude Code、Codex CLI、Cursor、Gemini CLI、OpenCode 与 Antigravity CLI 的纯本地预算防火墙、CoW /undo 快照与桌面控制台——零云端依赖、零 TLS MITM、零加价。">
+      Local-first spend firewall, copy-on-write /undo snapshots, and Tauri desktop control center for Claude Code, Codex CLI, Cursor, Gemini CLI, OpenCode, and Antigravity CLI — zero cloud dependency, zero TLS MITM, zero token markup.
+    </p>
+
+    <div class="badges">
+      <span class="badge" data-en="Hard Nanodollar Caps" data-zh="纳美元级硬预算上限">Hard Nanodollar Caps</span>
+      <span class="badge" data-en="APFS / FICLONE / CAS /undo" data-zh="APFS / FICLONE / CAS 秒级回滚">APFS / FICLONE / CAS /undo</span>
+      <span class="badge" data-en="6 Auto-Detected Harnesses" data-zh="自动识别 6 类工具">6 Auto-Detected Harnesses</span>
+      <span class="badge" data-en="macOS · Linux · Windows" data-zh="macOS · Linux · Windows">macOS · Linux · Windows</span>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/qjx12388/agent-guardrails/releases/tag/v1.1.1"
+         data-en="Download v1.1.1 (macOS / Linux / Windows)" data-zh="下载 v1.1.1（macOS / Linux / Windows）">Download v1.1.1 (macOS / Linux / Windows)</a>
+      <a class="btn" href="https://github.com/qjx12388/agent-guardrails" data-en="GitHub Repository" data-zh="GitHub 仓库">GitHub Repository</a>
+      <a class="btn" href="https://github.com/qjx12388/homebrew-tap" data-en="Homebrew Tap" data-zh="Homebrew 源">Homebrew Tap</a>
+    </div>
+
+    <div class="install-box">
+      <div class="c"># CLI (macOS &amp; Linux)</div>
+      <div>brew install qjx12388/tap/aguard</div>
+      <div class="c" style="margin-top:8px;"># Desktop App + aguard CLI (macOS arm64 &amp; x86_64)</div>
+      <div>brew install --cask qjx12388/tap/agent-guardrails</div>
+      <div class="c" style="margin-top:8px;"># Initialize &amp; auto-configure detected harnesses</div>
+      <div>aguard init --with-ignore &amp;&amp; aguard doctor</div>
+    </div>
+
+    <section class="grid">
+      <article class="card">
+        <h2 data-en="Spend &amp; Loop Breakers" data-zh="预算与死循环熔断">Spend &amp; Loop Breakers</h2>
+        <p data-en="Strict loopback-only proxy (127.0.0.1) enforces per-prompt, session, and daily caps in exact int64 nanodollars (exit 42 / 43)."
+           data-zh="仅监听本地回环地址（127.0.0.1），使用整数纳美元精确限制单次、会话与每日预算。">Strict loopback-only proxy (127.0.0.1) enforces per-prompt, session, and daily caps in exact int64 nanodollars (exit 42 / 43).</p>
+      </article>
+      <article class="card">
+        <h2 data-en="Beyond-Git /undo" data-zh="超越 Git 的 /undo">Beyond-Git /undo</h2>
+        <p data-en="Instant CoW workspace snapshots capture modified, deleted, and untracked files before every turn with safe dry-run diffs."
+           data-zh="每回合前瞬时拍摄 CoW 快照，安全覆盖已修改、删除与未跟踪文件。">Instant CoW workspace snapshots capture modified, deleted, and untracked files before every turn with safe dry-run diffs.</p>
+      </article>
+      <article class="card">
+        <h2 data-en="Auto-Detect 6 Harnesses" data-zh="自动检测 6 大代理">Auto-Detect 6 Harnesses</h2>
+        <p data-en="Reversible setup for Claude Code, Codex CLI, Cursor, Gemini CLI, OpenCode, and Antigravity CLI from CLI or Desktop UI."
+           data-zh="通过命令行或桌面端一键可逆配置 Claude Code、Codex、Cursor、Gemini CLI、OpenCode 与 Antigravity CLI。">Reversible setup for Claude Code, Codex CLI, Cursor, Gemini CLI, OpenCode, and Antigravity CLI from CLI or Desktop UI.</p>
+      </article>
+    </section>
+
+    <section class="shots">
+      <figure>
+        <img src="./screenshots/desktop-overview.png" alt="AgentGuardrails desktop overview" loading="lazy" />
+        <figcaption data-en="Desktop Overview showing live spend caps and all 6 detected harnesses" data-zh="桌面总览：实时预算监控与 6 类已检测代理">Desktop Overview showing live spend caps and all 6 detected harnesses</figcaption>
+      </figure>
+      <figure>
+        <img src="./screenshots/desktop-harnesses.png" alt="AgentGuardrails detected harnesses view" loading="lazy" />
+        <figcaption data-en="Harnesses screen for one-click reversible configuration" data-zh="代理配置界面：一键可逆安全接入">Harnesses screen for one-click reversible configuration</figcaption>
+      </figure>
+    </section>
+
+    <footer>
+      <span data-en="Zero third-party scripts · Zero cookies · Zero silent telemetry · MIT License."
+            data-zh="零第三方脚本 · 零 Cookie · 零静默遥测 · MIT 许可证。">Zero third-party scripts · Zero cookies · Zero silent telemetry · MIT License.</span>
+      <span>
+        <a href="https://github.com/qjx12388/agent-guardrails/blob/main/SECURITY.md" data-en="Security" data-zh="安全政策">Security</a> ·
+        <a href="https://github.com/qjx12388/agent-guardrails/issues" data-en="Issues" data-zh="问题反馈">Issues</a>
+      </span>
+    </footer>
+  </div>
+  <script>
+    (function () {
+      var lang = "en";
+      var btn = document.getElementById("langToggle");
+      btn.addEventListener("click", function () {
+        lang = lang === "en" ? "zh" : "en";
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        btn.textContent = lang === "en" ? "中文" : "EN";
+        var nodes = document.querySelectorAll("[data-en]");
+        for (var i = 0; i < nodes.length; i++) {
+          nodes[i].textContent = nodes[i].getAttribute(lang === "en" ? "data-en" : "data-zh");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
