@@ -345,6 +345,40 @@ func allSpecs() []harnessSpec {
 			backupPath: func(home, _, shell, _ string) string { return existingBackup(shellRCPath(home, shell)) },
 		},
 		{
+			id:       "antigravity-cli",
+			name:     "Antigravity CLI",
+			category: "cli_agent",
+			binaries: []string{"agy"},
+			extraBinPaths: func(home string) []string {
+				return []string{
+					filepath.Join(home, ".local", "bin", "agy"),
+					filepath.Join(home, ".gemini", "antigravity-cli", "bin", "agy"),
+					"/opt/homebrew/bin/agy",
+					"/usr/local/bin/agy",
+				}
+			},
+			appBundles: []string{"Antigravity.app"},
+			configPath: func(home, _, _ string) string {
+				return filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+			},
+			altConfigPaths: func(home, _ string) []string {
+				return []string{
+					filepath.Join(home, ".gemini", "config", "config.json"),
+					filepath.Join(home, ".gemini", "config", "mcp_config.json"),
+				}
+			},
+			integrationMode: "shell_wrapper",
+			capabilities:    []string{"pre_turn_snapshot", "spend_proxy", "budget_caps"},
+			configuredCheck: func(home, _, shell, _ string) string {
+				if fileContains(shellRCPath(home, shell), fenceStart("antigravity-cli")) {
+					return StatusConfigured
+				}
+				return StatusNotConfigured
+			},
+			backupPath: func(home, _, shell, _ string) string { return existingBackup(shellRCPath(home, shell)) },
+			notes:      []string{"Account-authenticated Antigravity sessions may bypass *_BASE_URL spend metering; use agy-safe for pre-turn CoW /undo snapshots and CLI wrapping."},
+		},
+		{
 			id:         "windsurf",
 			name:       "Windsurf",
 			category:   "ide_agent",

@@ -206,6 +206,8 @@ func configureOne(
 		return configureShellWrapper(id, "kimi", "kimi-safe", home, shell, port, maxSess, maxDay, dryRun, uninstall)
 	case "gemini-cli":
 		return configureShellWrapper(id, "gemini", "gemini-safe", home, shell, port, maxSess, maxDay, dryRun, uninstall)
+	case "antigravity-cli":
+		return configureShellWrapper(id, "agy", "agy-safe", home, shell, port, maxSess, maxDay, dryRun, uninstall)
 	case "aider":
 		return configureShellWrapper(id, "aider", "aider-safe", home, shell, port, maxSess, maxDay, dryRun, uninstall)
 	case "goose":

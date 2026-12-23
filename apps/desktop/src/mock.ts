@@ -11,7 +11,7 @@ export const mockDetectReport: DetectReport = {
   schema_version: '1',
   platform: 'darwin',
   proxy_port: 18080,
-  detected_count: 5,
+  detected_count: 6,
   configured_count: 1,
   harnesses: [
     {
@@ -99,6 +99,20 @@ export const mockDetectReport: DetectReport = {
       status: 'not_installed',
       integration_mode: 'shell_wrapper',
       capabilities: ['pre_turn_snapshot', 'spend_proxy', 'budget_caps'],
+    },
+    {
+      id: 'antigravity-cli',
+      name: 'Antigravity CLI',
+      category: 'cli_agent',
+      installed: true,
+      binary_path: '/Users/dev/.local/bin/agy',
+      version: '1.6.2',
+      config_path: '~/.gemini/antigravity-cli/settings.json',
+      config_exists: true,
+      status: 'not_configured',
+      integration_mode: 'shell_wrapper',
+      capabilities: ['pre_turn_snapshot', 'spend_proxy', 'budget_caps'],
+      notes: ['Account-authenticated Antigravity sessions may bypass *_BASE_URL spend metering; use agy-safe for pre-turn CoW /undo snapshots and CLI wrapping.'],
     },
     {
       id: 'windsurf',
@@ -196,6 +210,7 @@ export function mockConfigurePreview(ids: string[], dryRun: boolean, uninstall: 
           diff: `--- ~/.claude/settings.json\n+++ ~/.claude/settings.json\n  "env": {\n    "ANTHROPIC_AUTH_TOKEN": "[REDACTED]",\n    "ANTHROPIC_BASE_URL": "http://127.0.0.1:18080/anthropic"\n  },\n+ "hooks": {\n+   "UserPromptSubmit": [\n+     { "matcher": "", "hooks": [{ "type": "command", "command": "aguard snapshot --label pre-turn" }] }\n+   ]\n+ }`,
         };
       }
+      const bin = id === 'antigravity-cli' ? 'agy' : id.replace('-code', '');
       return {
         tool: id,
         action: uninstall ? 'uninstalled' : 'installed',
@@ -203,8 +218,8 @@ export function mockConfigurePreview(ids: string[], dryRun: boolean, uninstall: 
         backup: '~/.zshrc.aguard.bak',
         dry_run: dryRun,
         diff: uninstall
-          ? `--- ~/.zshrc\n+++ ~/.zshrc\n- # >>> aguard ${id} >>>\n- ${id}-safe() { aguard snapshot --label pre-turn && aguard run -- ${id} "$@"; }\n- # <<< aguard ${id} <<<`
-          : `--- ~/.zshrc\n+++ ~/.zshrc\n+ # >>> aguard ${id} >>>\n+ ${id.replace('-code', '')}-safe() {\n+   aguard snapshot --label pre-turn && \\\n+   NO_PROXY="127.0.0.1,localhost,::1" aguard run --port 18080 -- ${id.replace('-code', '')} "$@"\n+ }\n+ # <<< aguard ${id} <<<`,
+          ? `--- ~/.zshrc\n+++ ~/.zshrc\n- # >>> aguard ${id} >>>\n- ${bin}-safe() { aguard snapshot --label pre-turn && aguard run -- ${bin} "$@"; }\n- # <<< aguard ${id} <<<`
+          : `--- ~/.zshrc\n+++ ~/.zshrc\n+ # >>> aguard ${id} >>>\n+ ${bin}-safe() {\n+   aguard snapshot --label pre-turn && \\\n+   NO_PROXY="127.0.0.1,localhost,::1" aguard run --port 18080 -- ${bin} "$@"\n+ }\n+ # <<< aguard ${id} <<<`,
       };
     }),
   };

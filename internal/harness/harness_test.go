@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-func TestDetectAllTenHarnesses(t *testing.T) {
+func TestDetectAllElevenHarnesses(t *testing.T) {
 	home := t.TempDir()
 	apps := t.TempDir()
 	repo := t.TempDir()
 
-	// Seed installed signals across all 10 harnesses.
+	// Seed installed signals across all 11 harnesses.
 	mustMkdir := func(p string) {
 		t.Helper()
 		if err := os.MkdirAll(p, 0o700); err != nil {
@@ -34,6 +34,7 @@ func TestDetectAllTenHarnesses(t *testing.T) {
 	mustWrite(filepath.Join(home, ".opencode", "bin", "opencode"), "#!/bin/sh\n")
 	mustWrite(filepath.Join(home, ".kimi-code", "bin", "kimi"), "#!/bin/sh\n")
 	mustWrite(filepath.Join(home, ".gemini", "settings.json"), `{}`)
+	mustWrite(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), `{}`)
 	mustMkdir(filepath.Join(apps, "Windsurf.app"))
 	mustWrite(filepath.Join(home, ".aider.conf.yml"), "model: sonnet\n")
 	mustMkdir(filepath.Join(home, ".vscode", "extensions", "saoudrizwan.claude-dev-3.0.0"))
@@ -60,11 +61,11 @@ func TestDetectAllTenHarnesses(t *testing.T) {
 	if rep.SchemaVersion != "1" {
 		t.Fatalf("schema_version = %q, want 1", rep.SchemaVersion)
 	}
-	if len(rep.Harnesses) != 10 {
-		t.Fatalf("got %d harnesses, want 10", len(rep.Harnesses))
+	if len(rep.Harnesses) != 11 {
+		t.Fatalf("got %d harnesses, want 11", len(rep.Harnesses))
 	}
-	if rep.DetectedCount != 10 {
-		t.Fatalf("detected_count = %d, want 10 (%+v)", rep.DetectedCount, rep.Harnesses)
+	if rep.DetectedCount != 11 {
+		t.Fatalf("detected_count = %d, want 11 (%+v)", rep.DetectedCount, rep.Harnesses)
 	}
 	if rep.ConfiguredCount != 0 {
 		t.Fatalf("configured_count = %d, want 0", rep.ConfiguredCount)
@@ -92,6 +93,13 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	agyBin := filepath.Join(home, ".local", "bin", "agy")
+	if err := os.MkdirAll(filepath.Dir(agyBin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agyBin, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	opencodeBin := filepath.Join(home, ".opencode", "bin", "opencode")
 	if err := os.MkdirAll(filepath.Dir(opencodeBin), 0o700); err != nil {
 		t.Fatal(err)
@@ -106,7 +114,7 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 
 	// Dry-run must NOT mutate files and must redact secrets from every Diff.
 	dryRep, err := Configure(ConfigureOptions{
-		IDs:      []string{"claude-code", "opencode", "cursor"},
+		IDs:      []string{"claude-code", "opencode", "cursor", "antigravity-cli"},
 		DryRun:   true,
 		Shell:    "zsh",
 		HomeDir:  home,
@@ -128,7 +136,7 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 
 	// Apply configuration.
 	if _, err := Configure(ConfigureOptions{
-		IDs:      []string{"claude-code", "opencode", "cursor"},
+		IDs:      []string{"claude-code", "opencode", "cursor", "antigravity-cli"},
 		Shell:    "zsh",
 		HomeDir:  home,
 		RepoRoot: repo,
@@ -144,7 +152,7 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 		t.Fatalf("backup perm = %o, want 600", st.Mode().Perm())
 	}
 
-	// Detect must now report all 3 configured.
+	// Detect must now report all 4 configured.
 	det, err := Detect(DetectOptions{
 		HomeDir:    home,
 		RepoRoot:   repo,
@@ -161,7 +169,7 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 	for _, h := range det.Harnesses {
 		byID[h.ID] = h
 	}
-	for _, id := range []string{"claude-code", "opencode", "cursor"} {
+	for _, id := range []string{"claude-code", "opencode", "cursor", "antigravity-cli"} {
 		if byID[id].Status != StatusConfigured {
 			t.Fatalf("%s status = %q, want %q", id, byID[id].Status, StatusConfigured)
 		}
@@ -169,7 +177,7 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 
 	// Uninstall must restore ~/.zshrc byte-identically and clear configured status.
 	if _, err := Configure(ConfigureOptions{
-		IDs:       []string{"claude-code", "opencode", "cursor"},
+		IDs:       []string{"claude-code", "opencode", "cursor", "antigravity-cli"},
 		Uninstall: true,
 		Shell:     "zsh",
 		HomeDir:   home,

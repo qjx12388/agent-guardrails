@@ -69,7 +69,7 @@ func cmdHarnessDetect(sub string, args []string) int {
 		if path == "" {
 			path = h.ConfigPath
 		}
-		fmt.Printf("  %-12s %-14s %-14s %s\n", h.ID, state, h.IntegrationMode, path)
+		fmt.Printf("  %-16s %-14s %-14s %s\n", h.ID, state, h.IntegrationMode, path)
 	}
 	return 0
 }
@@ -129,7 +129,7 @@ func cmdHarnessConfigure(args []string) int {
 	}
 	fmt.Printf("aguard harness configure%s: %d result(s)\n", mode, len(rep.Results))
 	for _, r := range rep.Results {
-		fmt.Printf("  %-12s %s\n", r.Tool, r.Action)
+		fmt.Printf("  %-16s %s\n", r.Tool, r.Action)
 		for _, f := range r.Files {
 			fmt.Printf("    file   : %s\n", f)
 		}
