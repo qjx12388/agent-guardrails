@@ -21,22 +21,24 @@ export function SnapshotsView({ locale, snapshots, spend, onNotice }: Props) {
   const [diffText, setDiffText] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
+  const selected = snapshots.find((s) => s.id === selectedId) ?? snapshots[0];
+
   useEffect(() => {
-    const target = selectedId || snapshots[0]?.id || '';
+    const target = selected?.id ?? '';
     if (!target) {
       setDiffText('');
       return;
     }
-    if (!selectedId) setSelectedId(target);
-    void getSnapshotDiff(target).then(setDiffText);
-  }, [selectedId, snapshots]);
+    if (selectedId !== target) setSelectedId(target);
+    void getSnapshotDiff(target, selected?.repo_path).then(setDiffText);
+  }, [selected?.id, selected?.repo_path, selectedId]);
 
   const handleUndo = async (dryRun: boolean) => {
-    if (!selectedId) return;
+    if (!selected) return;
     setBusy(true);
     try {
-      const res = await runUndo(selectedId, dryRun);
-      onNotice('ok', res.output || `${dryRun ? 'Dry-run' : 'Undo'} complete for ${selectedId}`);
+      const res = await runUndo(selected.id, dryRun, selected.repo_path);
+      onNotice('ok', res.output || `${dryRun ? 'Dry-run' : 'Undo'} complete for ${selected.id}`);
     } catch (e) {
       onNotice('err', String(e));
     } finally {
@@ -58,7 +60,9 @@ export function SnapshotsView({ locale, snapshots, spend, onNotice }: Props) {
         <section class="panel">
           <div class="panel-head">
             <h2 class="panel-title">{t(locale, 'navSnapshots')}</h2>
-            <span class="mono" style="font-size: 11px; color: var(--muted);">apfs_clonefile</span>
+            <span class="mono" style="font-size: 11px; color: var(--muted);">
+              {selected?.backend || snapshots[0]?.backend || 'auto'}
+            </span>
           </div>
           {snapshots.length === 0 ? (
             <p style="color: var(--muted);">{t(locale, 'noSnapshots')}</p>

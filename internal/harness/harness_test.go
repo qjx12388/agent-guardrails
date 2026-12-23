@@ -205,3 +205,28 @@ func TestConfigureDryRunRedactsSecretsAndRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigureInvalidIDIsAtomic(t *testing.T) {
+	home := t.TempDir()
+	rcPath := filepath.Join(home, ".zshrc")
+	orig := "export FOO=bar\n"
+	if err := os.WriteFile(rcPath, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Configure(ConfigureOptions{
+		IDs:     []string{"antigravity-cli", "nonexistent-harness"},
+		Shell:   "zsh",
+		HomeDir: home,
+		Port:    18080,
+	})
+	if err == nil {
+		t.Fatal("expected error for unknown harness ID, got nil")
+	}
+	got, _ := os.ReadFile(rcPath)
+	if string(got) != orig {
+		t.Fatalf("zshrc mutated despite invalid ID: got %q, want %q", string(got), orig)
+	}
+	if _, statErr := os.Stat(rcPath + ".aguard.bak"); statErr == nil {
+		t.Fatalf("backup file should not be created when validation fails")
+	}
+}

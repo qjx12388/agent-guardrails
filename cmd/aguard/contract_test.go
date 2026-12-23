@@ -401,3 +401,94 @@ func TestHarnessDetectContractSchema(t *testing.T) {
 	schemaPath := filepath.Join("..", "..", "schemas", "harness_detect.json")
 	validateAgainstSchema(t, schemaPath, []byte(stdout))
 }
+
+func TestHarnessConfigureTrailingFlagsDryRun(t *testing.T) {
+	home := t.TempDir()
+	rcPath := filepath.Join(home, ".zshrc")
+	orig := "export FOO=1\n"
+	if err := os.WriteFile(rcPath, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("AGUARD_HOME", filepath.Join(home, ".aguard"))
+
+	code, stdout := captureStdout(t, func() int {
+		return runCLI([]string{"harness", "configure", "antigravity-cli", "--dry-run", "--json"})
+	})
+	if code != 0 {
+		t.Fatalf("configure with trailing flags exited %d: %s", code, stdout)
+	}
+	var rep map[string]any
+	if err := json.Unmarshal([]byte(stdout), &rep); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+	}
+	if rep["dry_run"] != true {
+		t.Fatalf("dry_run = %v, want true", rep["dry_run"])
+	}
+	got, _ := os.ReadFile(rcPath)
+	if string(got) != orig {
+		t.Fatalf("dry-run mutated ~/.zshrc: %q", string(got))
+	}
+}
+
+func TestDiffAndUndoTrailingFlags(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "aguard-home")
+	repo := t.TempDir()
+	t.Setenv("AGUARD_HOME", home)
+
+	target := filepath.Join(repo, "note.txt")
+	if err := os.WriteFile(target, []byte("before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := runCLI([]string{"snapshot", "--repo", repo, "--cow-backend", "cas", "--label", "trail"}); code != 0 {
+		t.Fatalf("snapshot exit=%d", code)
+	}
+	code, histOut := captureStdout(t, func() int {
+		return runCLI([]string{"history", "--repo", repo, "--limit", "1", "--json"})
+	})
+	if code != 0 {
+		t.Fatalf("history exit=%d: %s", code, histOut)
+	}
+	var hist struct {
+		Snapshots []struct {
+			ID string `json:"ID"`
+		} `json:"snapshots"`
+	}
+	if err := json.Unmarshal([]byte(histOut), &hist); err != nil || len(hist.Snapshots) == 0 {
+		t.Fatalf("failed to parse snapshot ID: %v (%s)", err, histOut)
+	}
+	snapID := hist.Snapshots[0].ID
+
+	if err := os.WriteFile(target, []byte("after\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	diffCode, diffOut := captureStdout(t, func() int {
+		return runCLI([]string{"diff", snapID, "--repo", repo, "--json"})
+	})
+	if diffCode != 0 {
+		t.Fatalf("diff with trailing flags exit=%d: %s", diffCode, diffOut)
+	}
+	validateAgainstSchema(t, filepath.Join("..", "..", "schemas", "diff.json"), []byte(diffOut))
+	if !strings.Contains(diffOut, "after") {
+		t.Fatalf("diff output missing modified text: %s", diffOut)
+	}
+
+	undoCode, undoOut := captureStdout(t, func() int {
+		return runCLI([]string{"undo", snapID, "--dry-run", "--yes", "--repo", repo, "--json"})
+	})
+	if undoCode != 0 {
+		t.Fatalf("undo with trailing flags exit=%d: %s", undoCode, undoOut)
+	}
+	var undoRep map[string]any
+	if err := json.Unmarshal([]byte(undoOut), &undoRep); err != nil {
+		t.Fatalf("invalid undo JSON: %v\n%s", err, undoOut)
+	}
+	if undoRep["dry_run"] != true {
+		t.Fatalf("expected dry_run=true, got %v", undoRep["dry_run"])
+	}
+	afterDisk, _ := os.ReadFile(target)
+	if string(afterDisk) != "after\n" {
+		t.Fatalf("dry-run undo modified file on disk: %q", string(afterDisk))
+	}
+}

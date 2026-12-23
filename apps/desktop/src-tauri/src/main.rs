@@ -117,41 +117,49 @@ fn run_aguard_json(args: &[&str]) -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn harness_detect(port: Option<u16>) -> Result<Value, String> {
-    let p = port.unwrap_or(18080).to_string();
-    run_aguard_json(&["harness", "detect", "--port", &p, "--json"])
+async fn harness_detect(port: Option<u16>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = port.unwrap_or(18080).to_string();
+        run_aguard_json(&["harness", "detect", "--port", &p, "--json"])
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn harness_configure(
+async fn harness_configure(
     ids: Vec<String>,
     all_detected: bool,
     dry_run: bool,
     uninstall: bool,
     port: Option<u16>,
 ) -> Result<Value, String> {
-    let p = port.unwrap_or(18080).to_string();
-    let mut args: Vec<String> = vec![
-        "harness".into(),
-        "configure".into(),
-        "--port".into(),
-        p,
-        "--json".into(),
-    ];
-    if all_detected {
-        args.push("--all-detected".into());
-    }
-    if dry_run {
-        args.push("--dry-run".into());
-    }
-    if uninstall {
-        args.push("--uninstall".into());
-    }
-    for id in ids {
-        args.push(id);
-    }
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    run_aguard_json(&refs)
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = port.unwrap_or(18080).to_string();
+        let mut args: Vec<String> = vec![
+            "harness".into(),
+            "configure".into(),
+            "--port".into(),
+            p,
+            "--json".into(),
+        ];
+        if all_detected {
+            args.push("--all-detected".into());
+        }
+        if dry_run {
+            args.push("--dry-run".into());
+        }
+        if uninstall {
+            args.push("--uninstall".into());
+        }
+        for id in ids {
+            args.push(id);
+        }
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        run_aguard_json(&refs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -165,31 +173,46 @@ fn get_proxy_status() -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn proxy_start(
+async fn proxy_start(
     port: Option<u16>,
     max_session: Option<String>,
     max_day: Option<String>,
 ) -> Result<Value, String> {
-    let bin = resolve_aguard_bin()?;
-    let p = port.unwrap_or(18080).to_string();
-    let mut cmd = Command::new(bin);
-    cmd.arg("proxy")
-        .arg("start")
-        .arg("--port")
-        .arg(&p)
-        .env("PATH", augmented_path())
-        .env("NO_PROXY", "127.0.0.1,localhost,::1")
-        .env("no_proxy", "127.0.0.1,localhost,::1");
-    if let Some(ms) = max_session.filter(|s| !s.trim().is_empty()) {
-        cmd.arg("--max-session-usd").arg(ms);
-    }
-    if let Some(md) = max_day.filter(|s| !s.trim().is_empty()) {
-        cmd.arg("--max-day-usd").arg(md);
-    }
-    cmd.spawn()
-        .map_err(|e| format!("failed to start proxy: {e}"))?;
-    std::thread::sleep(std::time::Duration::from_millis(350));
-    get_proxy_status()
+    tauri::async_runtime::spawn_blocking(move || {
+        let bin = resolve_aguard_bin()?;
+        let p = port.unwrap_or(18080).to_string();
+        let mut cmd = Command::new(bin);
+        cmd.arg("proxy")
+            .arg("start")
+            .arg("--port")
+            .arg(&p)
+            .env("PATH", augmented_path())
+            .env("NO_PROXY", "127.0.0.1,localhost,::1")
+            .env("no_proxy", "127.0.0.1,localhost,::1");
+        if let Some(ms) = max_session.filter(|s| !s.trim().is_empty()) {
+            cmd.arg("--max-session-usd").arg(ms);
+        }
+        if let Some(md) = max_day.filter(|s| !s.trim().is_empty()) {
+            cmd.arg("--max-day-usd").arg(md);
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("failed to start proxy: {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return Err(if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("aguard proxy start exited with {:?}", out.status.code())
+            });
+        }
+        get_proxy_status()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -220,47 +243,63 @@ fn get_history(limit: Option<u32>, repo: Option<String>) -> Result<Value, String
     if let Some(r) = repo.filter(|v| !v.trim().is_empty()) {
         args.push("--repo".into());
         args.push(r);
+    } else {
+        args.push("--all".into());
     }
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     run_aguard_json(&refs)
 }
 
 #[tauri::command]
-fn get_snapshot_diff(snapshot_id: String, repo: Option<String>) -> Result<Value, String> {
-    let mut args: Vec<String> = vec!["diff".into(), snapshot_id, "--json".into()];
-    if let Some(r) = repo.filter(|v| !v.trim().is_empty()) {
-        args.push("--repo".into());
-        args.push(r);
-    }
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    run_aguard_json(&refs)
+async fn get_snapshot_diff(snapshot_id: String, repo: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args: Vec<String> = vec!["diff".into(), "--json".into()];
+        if let Some(r) = repo.filter(|v| !v.trim().is_empty()) {
+            args.push("--repo".into());
+            args.push(r);
+        }
+        args.push(snapshot_id);
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        run_aguard_json(&refs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn run_undo(snapshot_id: String, dry_run: bool, repo: Option<String>) -> Result<Value, String> {
-    let mut args: Vec<String> = vec!["undo".into(), snapshot_id, "--yes".into()];
-    if dry_run {
-        args.push("--dry-run".into());
-    }
-    if let Some(r) = repo.filter(|v| !v.trim().is_empty()) {
-        args.push("--repo".into());
-        args.push(r);
-    }
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let out = run_aguard_cmd(&refs)?;
-    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-    if !out.status.success() {
-        return Err(format!("{stderr}{stdout}").trim().to_string());
-    }
-    Ok(serde_json::json!({ "ok": true, "output": stdout, "dry_run": dry_run }))
+async fn run_undo(snapshot_id: String, dry_run: bool, repo: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args: Vec<String> = vec!["undo".into(), "--yes".into()];
+        if dry_run {
+            args.push("--dry-run".into());
+        }
+        if let Some(r) = repo.filter(|v| !v.trim().is_empty()) {
+            args.push("--repo".into());
+            args.push(r);
+        }
+        args.push(snapshot_id);
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let out = run_aguard_cmd(&refs)?;
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        if !out.status.success() {
+            return Err(format!("{stderr}{stdout}").trim().to_string());
+        }
+        Ok(serde_json::json!({ "ok": true, "output": stdout, "dry_run": dry_run }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn run_doctor() -> Result<Value, String> {
-    let out = run_aguard_cmd(&["doctor", "--json"])?;
-    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    serde_json::from_str(&stdout).map_err(|e| format!("doctor JSON error: {e}"))
+async fn run_doctor() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = run_aguard_cmd(&["doctor", "--json"])?;
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        serde_json::from_str(&stdout).map_err(|e| format!("doctor JSON error: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

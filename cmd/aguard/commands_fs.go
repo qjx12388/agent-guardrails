@@ -169,7 +169,9 @@ func cmdDiff(args []string) int {
 	maxLines := fs.Int("max-lines", 400, "maximum diff text lines to output")
 	repoFlag := fs.String("repo", "", "repository path")
 	asJSON := fs.Bool("json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
+	diffBools := map[string]bool{"-stat": true, "--stat": true, "-json": true, "--json": true}
+	diffVals := map[string]bool{"-path": true, "--path": true, "-max-lines": true, "--max-lines": true, "-repo": true, "--repo": true}
+	if err := fs.Parse(reorderFlagArgs(args, diffBools, diffVals)); err != nil {
 		return 2
 	}
 	snapID := ""
@@ -237,7 +239,9 @@ func cmdUndo(args []string) int {
 	repoFlag := fs.String("repo", "", "repository path")
 	cow := fs.String("cow-backend", "", "backend for mandatory pre-undo snapshot")
 	asJSON := fs.Bool("json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
+	undoBools := map[string]bool{"-dry-run": true, "--dry-run": true, "-yes": true, "--yes": true, "-json": true, "--json": true}
+	undoVals := map[string]bool{"-path": true, "--path": true, "-repo": true, "--repo": true, "-cow-backend": true, "--cow-backend": true}
+	if err := fs.Parse(reorderFlagArgs(args, undoBools, undoVals)); err != nil {
 		return 2
 	}
 	snapID := ""
@@ -249,6 +253,10 @@ func cmdUndo(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "aguard undo: %v\n", err)
 		return 1
+	}
+	if filepath.Clean(repoRoot) == string(filepath.Separator) {
+		fmt.Fprintln(os.Stderr, "aguard undo: refusing to run undo against filesystem root")
+		return 2
 	}
 	env, code := openRuntime(repoRoot)
 	if code != 0 {

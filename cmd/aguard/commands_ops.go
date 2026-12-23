@@ -394,7 +394,7 @@ func collectDoctor(checkMCP bool) (bool, map[string]any) {
 
 	// 7. Known coding-agent binary detection & base URL env note.
 	detected := map[string]string{}
-	for _, bin := range []string{"claude", "codex", "cursor"} {
+	for _, bin := range []string{"claude", "codex", "cursor", "opencode", "kimi", "gemini", "agy", "aider", "goose"} {
 		if p, err := exec.LookPath(bin); err == nil {
 			detected[bin] = p
 		}

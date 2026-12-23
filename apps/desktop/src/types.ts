@@ -63,6 +63,7 @@ export interface SnapshotItem {
   files_changed: number;
   bytes: number;
   backend?: string;
+  repo_path?: string;
 }
 
 export interface AuditEventRow {

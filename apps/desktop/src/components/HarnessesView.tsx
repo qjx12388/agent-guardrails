@@ -66,7 +66,7 @@ export function HarnessesView({ locale, detect, busy, onRescan, onPreview, onApp
           <p class="page-sub">
             {t(locale, 'harnessesSub', {
               detected: detect?.detected_count ?? 0,
-              total: harnesses.length || 10,
+              total: harnesses.length || 11,
             })}
           </p>
         </div>

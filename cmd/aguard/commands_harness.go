@@ -74,6 +74,35 @@ func cmdHarnessDetect(sub string, args []string) int {
 	return 0
 }
 
+func reorderFlagArgs(args []string, boolFlags, valueFlags map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if boolFlags[a] {
+			flags = append(flags, a)
+			continue
+		}
+		if valueFlags[a] {
+			flags = append(flags, a)
+			if i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		if eq := strings.IndexByte(a, '='); eq > 0 && (valueFlags[a[:eq]] || boolFlags[a[:eq]]) {
+			flags = append(flags, a)
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
+}
+
 func cmdHarnessConfigure(args []string) int {
 	fs := flag.NewFlagSet("harness configure", flag.ContinueOnError)
 	allDetected := fs.Bool("all-detected", false, "configure all detected harnesses")
@@ -85,7 +114,20 @@ func cmdHarnessConfigure(args []string) int {
 	maxSession := fs.String("max-session-usd", config.DefaultMaxSessionUSD, "wrapper session USD cap")
 	maxDay := fs.String("max-day-usd", config.DefaultMaxDayUSD, "wrapper day USD cap")
 	asJSON := fs.Bool("json", false, "output JSON")
-	if err := fs.Parse(args); err != nil {
+	valueFlags := map[string]bool{
+		"-scope": true, "--scope": true,
+		"-shell": true, "--shell": true,
+		"-port": true, "--port": true,
+		"-max-session-usd": true, "--max-session-usd": true,
+		"-max-day-usd": true, "--max-day-usd": true,
+	}
+	boolFlags := map[string]bool{
+		"-all-detected": true, "--all-detected": true,
+		"-dry-run": true, "--dry-run": true,
+		"-uninstall": true, "--uninstall": true,
+		"-json": true, "--json": true,
+	}
+	if err := fs.Parse(reorderFlagArgs(args, boolFlags, valueFlags)); err != nil {
 		return 2
 	}
 

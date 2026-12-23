@@ -74,6 +74,15 @@ func backupOnce(path string) (string, error) {
 	return bakPath, nil
 }
 
+func isKnownHarness(id string) bool {
+	for _, sp := range allSpecs() {
+		if sp.id == id {
+			return true
+		}
+	}
+	return false
+}
+
 // Configure applies or uninstalls aguard integration for the requested harnesses.
 // Every Diff preview is strictly passed through redact.Text before returning.
 func Configure(opts ConfigureOptions) (*ConfigureReport, error) {
@@ -143,6 +152,11 @@ func Configure(opts ConfigureOptions) (*ConfigureReport, error) {
 	}
 	if len(targetIDs) == 0 && !opts.AllDetected {
 		return nil, fmt.Errorf("specify at least one harness ID or --all-detected")
+	}
+	for _, id := range targetIDs {
+		if !isKnownHarness(id) {
+			return nil, fmt.Errorf("unknown harness %q", id)
+		}
 	}
 
 	scope := opts.Scope
