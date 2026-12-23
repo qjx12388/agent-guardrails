@@ -99,7 +99,7 @@ export function OverviewView({ locale, detect, proxy, spend, events, onNavigate 
             <button class="link-btn" onClick={() => onNavigate('harnesses')}>{t(locale, 'manageAll')}</button>
           </div>
           <div class="quick-list">
-            {detectedHarnesses.slice(0, 5).map((h) => (
+            {detectedHarnesses.map((h) => (
               <div class="quick-row" key={h.id}>
                 <div class="quick-icon"><IconTerminal size={13} /></div>
                 <div style="min-width: 0; flex: 1;">

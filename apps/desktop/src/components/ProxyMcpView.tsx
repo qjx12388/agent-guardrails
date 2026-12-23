@@ -37,7 +37,7 @@ export function ProxyMcpView({ locale, proxy, onToggleProxy }: Props) {
         </button>
       </div>
 
-      <div class="grid-asym">
+      <div class="grid-two">
         <section class="panel">
           <div class="panel-head">
             <h2 class="panel-title">{t(locale, 'envSnippetTitle')}</h2>
@@ -46,7 +46,7 @@ export function ProxyMcpView({ locale, proxy, onToggleProxy }: Props) {
               {copied ? t(locale, 'copied') : t(locale, 'copy')}
             </button>
           </div>
-          <div class="diff-box" style="padding: 12px;">
+          <div class="diff-box">
             {envBlock.split('\n').map((l, i) => (
               <div class="diff-line" key={i}>{l}</div>
             ))}
@@ -60,7 +60,7 @@ export function ProxyMcpView({ locale, proxy, onToggleProxy }: Props) {
               {proxy.running ? `127.0.0.1:${port}` : t(locale, 'proxyStopped')}
             </span>
           </div>
-          <div class="diff-box" style="padding: 12px;">
+          <div class="diff-box">
             <div class="diff-line hdr"># CLI probe (secrets redacted automatically)</div>
             <div class="diff-line">aguard mcp probe --stdio "npx my-mcp-server"</div>
             <div class="diff-line">aguard mcp probe --url "https://mcp.example.com" --probe-oauth</div>

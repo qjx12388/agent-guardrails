@@ -114,7 +114,7 @@ export function SnapshotsView({ locale, snapshots, spend, onNotice }: Props) {
           </section>
 
           <section class="panel">
-            <div class="panel-head">
+            <div class="panel-head" style={spend.by_model.length === 0 ? 'margin-bottom: 0;' : undefined}>
               <h2 class="panel-title">{t(locale, 'modelBreakdown')}</h2>
               <span class="mono" style="color: var(--accent); font-size: 11.5px;">
                 ${spend.daily_usd.toFixed(2)} / ${spend.daily_cap_usd.toFixed(2)}

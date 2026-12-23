@@ -38,7 +38,7 @@ export function SpendCapsView({ locale, spend }: Props) {
       </div>
 
       <section class="panel">
-        <div class="panel-head">
+        <div class="panel-head" style={spend.by_model.length === 0 ? 'margin-bottom: 0;' : undefined}>
           <h2 class="panel-title">{t(locale, 'modelBreakdown')}</h2>
           <span class="mono" style="font-size: 11.5px; color: var(--muted);">UTC daily bucket</span>
         </div>

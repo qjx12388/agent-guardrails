@@ -141,7 +141,7 @@ export function SettingsView({ locale, theme, onLocale, onTheme, onNotice }: Pro
             <span class={`chip ${doc.healthy ? 'ok' : 'warn'}`} style="margin-bottom: 10px;">
               {doc.healthy ? t(locale, 'healthy') : t(locale, 'checkRequired')}
             </span>
-            <div class="diff-box" style="padding: 10px 12px;">
+            <div class="diff-box">
               <div class="diff-line">{JSON.stringify(doc.checks, null, 2)}</div>
             </div>
           </div>
