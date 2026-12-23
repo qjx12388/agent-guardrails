@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AgentGuardrails
+GenericName=AI Coding Agent Spend Firewall
+Comment=Local-first AI coding-agent spend firewall and CoW /undo wrapper
+Exec=AgentGuardrails
+Icon=agent-guardrails
+Terminal=false
+Categories=Development;Utility;Security;
+StartupWMClass=AgentGuardrails
+Keywords=ai;agent;guardrails;spend;firewall;undo;proxy;

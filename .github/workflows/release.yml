@@ -4,39 +4,259 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
-  id-token: write
-  attestations: write
 
 jobs:
-  release:
+  build-cli:
+    name: CLI Archives (5 targets)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+
       - name: Verify tests before release
         run: |
           go vet ./...
           go test -race -count=1 ./...
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          distribution: goreleaser
-          version: "~> v2"
-          args: release --clean
+
+      - name: Cross-compile and package CLI binaries
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          mkdir -p dist-release
+
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            stage="stage-cli-${os}-${arch}"
+            rm -rf "$stage" && mkdir -p "$stage/examples"
+            GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$stage/aguard" ./cmd/aguard
+            size=$(wc -c < "$stage/aguard")
+            echo "${target}: ${size} bytes"
+            test "$size" -lt 26214400
+            cp README.md "$stage/"
+            cp examples/aguard-canary.yaml examples/canary-ci.yml "$stage/examples/"
+            tar -czf "dist-release/aguard_${VERSION}_${os}_${arch}.tar.gz" -C "$stage" .
+          done
+
+          stage="stage-cli-windows-amd64"
+          rm -rf "$stage" && mkdir -p "$stage/examples" "$stage/docs"
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "$stage/aguard.exe" ./cmd/aguard
+          size=$(wc -c < "$stage/aguard.exe")
+          echo "windows/amd64: ${size} bytes"
+          test "$size" -lt 26214400
+          cp README.md "$stage/"
+          cp examples/aguard-canary.yaml examples/canary-ci.yml "$stage/examples/"
+          cp docs/rfc-windows-ntfs.md "$stage/docs/"
+          (cd "$stage" && zip -r "../dist-release/aguard_${VERSION}_windows_amd64.zip" .)
+
+      - uses: actions/upload-artifact@v4
         with:
-          subject-path: |
-            dist/aguard_*.tar.gz
-            dist/SHA256SUMS
+          name: cli-packages
+          path: dist-release/*
+
+  build-macos:
+    name: macOS ${{ matrix.arch }} (.dmg)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            goarch: arm64
+          - arch: x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build UI & verify i18n parity
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run check-i18n
+          npm run build
+
+      - name: Build CLI & desktop binaries
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=darwin GOARCH="${{ matrix.goarch }}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
+          cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target "${{ matrix.target }}"
+
+      - name: Assemble macOS DMG
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          mkdir -p dist-release
+          ./scripts/build-macos-dmg.sh \
+            --skip-build \
+            --target "${{ matrix.target }}" \
+            --version "$VERSION" \
+            --output "dist-release/AgentGuardrails-${VERSION}-${{ matrix.arch }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist-release/*.dmg
+
+  build-windows:
+    name: Windows x64 (.zip)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build UI & verify i18n parity
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run check-i18n
+          npm run build
+
+      - name: Build CLI, desktop binary & zip bundle
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.1.0" }
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "windows"
+          $env:GOARCH = "amd64"
+          New-Item -ItemType Directory -Force bin, dist-release, stage-win | Out-Null
+          go build -trimpath -ldflags="-s -w -X main.version=$ver" -o bin/aguard.exe ./cmd/aguard
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/agent-guardrails-desktop.exe" "stage-win/AgentGuardrails.exe"
+          Copy-Item "bin/aguard.exe" "stage-win/aguard.exe"
+          Copy-Item "README.md" "stage-win/README.md"
+          $zipPath = "dist-release/AgentGuardrails-${ver}-windows-x64.zip"
+          Compress-Archive -Force -Path "stage-win/*" -DestinationPath $zipPath
+          $size = (Get-Item $zipPath).Length
+          Write-Host "$zipPath size: $size bytes"
+          if ($size -gt 20971520) {
+            throw "Artifact $zipPath size $size exceeds 20 MiB budget!"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist-release/*
+
+  build-linux:
+    name: Linux x64 (.tar.gz)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Linux GTK/WebKit deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Build UI & verify i18n parity
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run check-i18n
+          npm run build
+
+      - name: Build CLI, desktop binary & tar.gz bundle
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" = "main" ] || [ -z "$VERSION" ]; then VERSION="1.1.0"; fi
+          mkdir -p bin dist-release stage-linux
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard
+          cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+          cp apps/desktop/src-tauri/target/release/agent-guardrails-desktop stage-linux/AgentGuardrails
+          cp bin/aguard stage-linux/aguard
+          cp packaging/linux/agent-guardrails.desktop stage-linux/agent-guardrails.desktop
+          cp README.md stage-linux/README.md
+          chmod +x stage-linux/AgentGuardrails stage-linux/aguard
+          out="dist-release/AgentGuardrails-${VERSION}-linux-x86_64.tar.gz"
+          tar -czf "$out" -C stage-linux .
+          size=$(wc -c < "$out")
+          echo "$out size: $size bytes"
+          test "$size" -le 20971520
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist-release/*
+
+  publish:
+    name: Checksums & GitHub Release
+    needs: [build-cli, build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist-release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-release/*
+          generate_release_notes: true

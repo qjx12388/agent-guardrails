@@ -9,6 +9,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MAX_DMG_BYTES=$((20 * 1024 * 1024))
 
 VERSION="1.1.0"
+TARGET=""
+GOARCH=""
 SKIP_BUILD=0
 OUTPUT_DMG=""
 
@@ -16,6 +18,14 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --version)
       VERSION="$2"
+      shift 2
+      ;;
+    --target)
+      TARGET="$2"
+      shift 2
+      ;;
+    --goarch)
+      GOARCH="$2"
       shift 2
       ;;
     --skip-build)
@@ -27,7 +37,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--version 1.1.0] [--skip-build] [--output path.dmg]"
+      echo "Usage: $0 [--version 1.1.0] [--target rust-triple] [--goarch arm64|amd64] [--skip-build] [--output path.dmg]"
       exit 0
       ;;
     *)
@@ -38,19 +48,34 @@ while [[ $# -gt 0 ]]; do
 done
 
 ARCH="$(uname -m)"
+if [[ -z "$GOARCH" ]]; then
+  case "$ARCH" in
+    arm64|aarch64) GOARCH="arm64" ;;
+    x86_64|amd64) GOARCH="amd64" ;;
+    *) GOARCH="$ARCH" ;;
+  esac
+fi
 if [[ -z "$OUTPUT_DMG" ]]; then
   OUTPUT_DMG="$REPO_ROOT/AgentGuardrails-${VERSION}-${ARCH}.dmg"
 fi
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   mkdir -p "$REPO_ROOT/bin"
-  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard)
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -ldflags="-s -w -X main.version=${VERSION}" -o bin/aguard ./cmd/aguard)
   (cd "$REPO_ROOT/apps/desktop" && npm run check-i18n && npm run build)
-  cargo build --release --manifest-path "$REPO_ROOT/apps/desktop/src-tauri/Cargo.toml"
+  if [[ -n "$TARGET" ]]; then
+    cargo build --release --manifest-path "$REPO_ROOT/apps/desktop/src-tauri/Cargo.toml" --target "$TARGET"
+  else
+    cargo build --release --manifest-path "$REPO_ROOT/apps/desktop/src-tauri/Cargo.toml"
+  fi
 fi
 
 AGUARD_BIN="$REPO_ROOT/bin/aguard"
-TAURI_BIN="$REPO_ROOT/apps/desktop/src-tauri/target/release/agent-guardrails-desktop"
+if [[ -n "$TARGET" ]]; then
+  TAURI_BIN="$REPO_ROOT/apps/desktop/src-tauri/target/$TARGET/release/agent-guardrails-desktop"
+else
+  TAURI_BIN="$REPO_ROOT/apps/desktop/src-tauri/target/release/agent-guardrails-desktop"
+fi
 for bin in "$AGUARD_BIN" "$TAURI_BIN"; do
   if [[ ! -f "$bin" ]]; then
     echo "ERROR: Missing compiled binary: $bin" >&2

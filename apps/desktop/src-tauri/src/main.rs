@@ -17,25 +17,36 @@ struct CliInstallStatus {
     in_path: bool,
 }
 
-fn augmented_path() -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
-        for rel in [".local/bin", ".opencode/bin", ".kimi-code/bin", ".npm-global/bin"] {
-            parts.push(home.join(rel).to_string_lossy().to_string());
+fn augmented_path() -> std::ffi::OsString {
+    let mut parts: Vec<PathBuf> = Vec::new();
+    #[cfg(unix)]
+    {
+        if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+            for rel in [".local/bin", ".opencode/bin", ".kimi-code/bin", ".npm-global/bin"] {
+                parts.push(home.join(rel));
+            }
+        }
+        for sys in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+            parts.push(PathBuf::from(sys));
         }
     }
-    for sys in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
-        parts.push(sys.to_string());
+    #[cfg(windows)]
+    {
+        if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            parts.push(local.join("AgentGuardrails").join("bin"));
+        }
+        if let Some(profile) = env::var_os("USERPROFILE").map(PathBuf::from) {
+            parts.push(profile.join(".local").join("bin"));
+        }
     }
-    if let Ok(cur) = env::var("PATH") {
+    if let Some(cur) = env::var_os("PATH") {
         for seg in env::split_paths(&cur) {
-            let s = seg.to_string_lossy().to_string();
-            if !s.is_empty() && !parts.contains(&s) {
-                parts.push(s);
+            if !seg.as_os_str().is_empty() && !parts.contains(&seg) {
+                parts.push(seg);
             }
         }
     }
-    parts.join(":")
+    env::join_paths(&parts).unwrap_or_else(|_| env::var_os("PATH").unwrap_or_default())
 }
 
 fn resolve_aguard_bin() -> Result<PathBuf, String> {
@@ -272,6 +283,7 @@ fn get_logs(errors_only: bool) -> Result<Value, String> {
     Ok(Value::Array(rows))
 }
 
+#[cfg(unix)]
 fn preferred_cli_target() -> PathBuf {
     let usr_local = Path::new("/usr/local/bin");
     if usr_local.is_dir() && std::fs::metadata(usr_local).map(|m| !m.permissions().readonly()).unwrap_or(false) {
@@ -285,13 +297,30 @@ fn preferred_cli_target() -> PathBuf {
     home.join(".local").join("bin").join("aguard")
 }
 
+#[cfg(windows)]
+fn preferred_cli_target() -> PathBuf {
+    if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        return local.join("AgentGuardrails").join("bin").join("aguard.exe");
+    }
+    let home = env::var_os("USERPROFILE")
+        .or_else(|| env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".local").join("bin").join("aguard.exe")
+}
+
 #[tauri::command]
 fn get_cli_install_status() -> Result<CliInstallStatus, String> {
     let src = resolve_aguard_bin()?;
     let target = preferred_cli_target();
-    let alt = PathBuf::from("/usr/local/bin/aguard");
-    let chosen = if alt.exists() { alt } else { target };
-    let path_env = env::var("PATH").unwrap_or_default();
+    #[cfg(unix)]
+    let chosen = {
+        let alt = PathBuf::from("/usr/local/bin/aguard");
+        if alt.exists() { alt } else { target }
+    };
+    #[cfg(windows)]
+    let chosen = target;
+    let path_env = env::var_os("PATH").unwrap_or_default();
     let in_path = chosen
         .parent()
         .map(|dir| env::split_paths(&path_env).any(|p| p == dir))
