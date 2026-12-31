@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,5 +169,51 @@ func TestCleanSubtreeCloneSkipsExcludedNested(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(res.Snapshot.StoragePath, "pkg", "app", "main.go")); err != nil {
 			t.Fatalf("expected dirty dir sibling file in snapshot: %v", err)
 		}
+	}
+}
+
+func TestSnapshotLimitsAndSymlinkDeterminism(t *testing.T) {
+	repo := t.TempDir()
+	repo, _ = DetectRepoRoot(repo)
+	home := filepath.Join(t.TempDir(), "home")
+	st, err := store.Open(filepath.Join(home, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	_ = os.MkdirAll(filepath.Join(repo, "sub"), 0o755)
+	_ = os.WriteFile(filepath.Join(repo, "sub", "a.txt"), []byte("hello"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "sub", "b.txt"), []byte("world!!"), 0o644)
+	_ = os.Symlink("a.txt", filepath.Join(repo, "sub", "link.txt"))
+
+	// MaxFiles enforcement during WalkDir.
+	if _, err := Create(Options{RepoRoot: repo, HomeDir: home, Store: st, Trigger: "lim_files", RequestedCoW: "auto", MaxFiles: 2}); err == nil || !strings.Contains(err.Error(), "repo exceeds max_files (2)") {
+		t.Fatalf("expected max_files error, got %v", err)
+	}
+
+	// MaxRepoMB enforcement after parallel lstat pass must leave no snapshot dir behind.
+	big := make([]byte, 1024*1024+16)
+	_ = os.WriteFile(filepath.Join(repo, "sub", "big.bin"), big, 0o644)
+	if _, err := Create(Options{RepoRoot: repo, HomeDir: home, Store: st, Trigger: "lim_mb", RequestedCoW: "auto", MaxRepoMB: 1}); err == nil || !strings.Contains(err.Error(), "repo exceeds max_repo_mb (1 MB)") {
+		t.Fatalf("expected max_repo_mb error, got %v", err)
+	}
+	snapsDir := filepath.Join(home, "snapshots", RepoHash(repo))
+	if entries, err := os.ReadDir(snapsDir); err == nil && len(entries) != 0 {
+		t.Fatalf("expected zero leftover snapshot dirs on max_repo_mb failure, got %d", len(entries))
+	}
+
+	// Repeated snapshots over identical files + symlink must yield identical TreeSHA256.
+	_ = os.Remove(filepath.Join(repo, "sub", "big.bin"))
+	r1, err := Create(Options{RepoRoot: repo, HomeDir: home, Store: st, Trigger: "det1", RequestedCoW: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := Create(Options{RepoRoot: repo, HomeDir: home, Store: st, Trigger: "det2", RequestedCoW: "auto", NoStatCache: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1.Snapshot.TreeSHA256 != r2.Snapshot.TreeSHA256 || r1.Snapshot.FileCount != 3 {
+		t.Fatalf("determinism mismatch: r1=%+v r2=%+v", r1.Snapshot, r2.Snapshot)
 	}
 }

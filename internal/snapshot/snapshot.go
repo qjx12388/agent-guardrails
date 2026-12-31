@@ -227,7 +227,12 @@ func Create(opts Options) (*Result, error) {
 	}
 	var totalBytes int64
 	dirSizes := make(map[string]int64)
+	dirCounts := make(map[string]int)
 	maxBytes := opts.MaxRepoMB * 1024 * 1024
+	repoRootPrefix := repoRoot
+	if !strings.HasSuffix(repoRootPrefix, string(filepath.Separator)) {
+		repoRootPrefix += string(filepath.Separator)
+	}
 
 	walkErr := filepath.WalkDir(repoRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -240,12 +245,22 @@ func Create(opts Options) (*Result, error) {
 			}
 			return nil
 		}
-		rel, err := filepath.Rel(repoRoot, p)
-		if err != nil || rel == "." {
+		if p == repoRoot {
 			return nil
 		}
+		var rel string
+		if strings.HasPrefix(p, repoRootPrefix) {
+			rel = p[len(repoRootPrefix):]
+		} else {
+			var rerr error
+			rel, rerr = filepath.Rel(repoRoot, p)
+			if rerr != nil || rel == "." {
+				return nil
+			}
+		}
 		relSlash := filepath.ToSlash(rel)
-		isDir := d.IsDir()
+		ft := d.Type()
+		isDir := ft.IsDir()
 		if matcher.IsExcluded(relSlash, isDir) {
 			markAncestorsDirty(relSlash)
 			if isDir {
@@ -257,42 +272,86 @@ func Create(opts Options) (*Result, error) {
 			allDirs[relSlash] = struct{}{}
 			return nil
 		}
-		// Never dereference symlinks: DirEntry.Info() calls lstat on Unix.
-		info, err := d.Info()
-		if err != nil {
-			markAncestorsDirty(relSlash)
-			if os.IsNotExist(err) {
-				warnings = append(warnings, fmt.Sprintf("snapshot_warn: vanished during lstat: %s", relSlash))
-				return nil
-			}
-			return nil
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			entries = append(entries, scannedEntry{absPath: p, relPath: relSlash, info: info, typ: "symlink"})
-			return nil
-		}
-		if !info.Mode().IsRegular() {
+		// Classify via readdir d_type first (zero lstat syscalls on APFS/ext4/xfs);
+		// os.Lstat runs in parallel across workers below without dereferencing symlinks.
+		entryType := "file"
+		if ft&os.ModeSymlink != 0 {
+			entryType = "symlink"
+		} else if !ft.IsRegular() {
 			markAncestorsDirty(relSlash)
 			return nil
 		}
-		entries = append(entries, scannedEntry{absPath: p, relPath: relSlash, info: info, typ: "file"})
-		totalBytes += info.Size()
+		entries = append(entries, scannedEntry{absPath: p, relPath: relSlash, typ: entryType})
 		topDir := "."
 		if slash := strings.IndexByte(relSlash, '/'); slash > 0 {
 			topDir = relSlash[:slash]
 		}
-		dirSizes[topDir] += info.Size()
+		dirCounts[topDir]++
 
 		if len(entries) > opts.MaxFiles {
-			return fmt.Errorf("repo exceeds max_files (%d); add heavy directories to .aguardignore (top dirs: %s)", opts.MaxFiles, formatTopDirs(dirSizes))
-		}
-		if totalBytes > maxBytes {
-			return fmt.Errorf("repo exceeds max_repo_mb (%d MB); add heavy directories to .aguardignore (top dirs: %s)", opts.MaxRepoMB, formatTopDirs(dirSizes))
+			return fmt.Errorf("repo exceeds max_files (%d); add heavy directories to .aguardignore (top dirs: %s)", opts.MaxFiles, formatTopDirCounts(dirCounts))
 		}
 		return nil
 	})
 	if walkErr != nil {
 		return nil, walkErr
+	}
+
+	if len(entries) > 0 {
+		statWorkers := workers
+		if statWorkers > len(entries) {
+			statWorkers = len(entries)
+		}
+		statInfos := make([]fs.FileInfo, len(entries))
+		statErrs := make([]error, len(entries))
+		var statIdx atomic.Int64
+		var statWg sync.WaitGroup
+		statWg.Add(statWorkers)
+		for i := 0; i < statWorkers; i++ {
+			go func() {
+				defer statWg.Done()
+				for {
+					idx := int(statIdx.Add(1) - 1)
+					if idx >= len(entries) {
+						return
+					}
+					statInfos[idx], statErrs[idx] = os.Lstat(entries[idx].absPath)
+				}
+			}()
+		}
+		statWg.Wait()
+
+		filtered := entries[:0]
+		for i, e := range entries {
+			if err := statErrs[i]; err != nil {
+				markAncestorsDirty(e.relPath)
+				if os.IsNotExist(err) {
+					warnings = append(warnings, fmt.Sprintf("snapshot_warn: vanished during lstat: %s", e.relPath))
+				}
+				continue
+			}
+			info := statInfos[i]
+			if info.Mode()&os.ModeSymlink != 0 {
+				e.typ = "symlink"
+			} else if !info.Mode().IsRegular() {
+				markAncestorsDirty(e.relPath)
+				continue
+			} else {
+				e.typ = "file"
+				totalBytes += info.Size()
+				topDir := "."
+				if slash := strings.IndexByte(e.relPath, '/'); slash > 0 {
+					topDir = e.relPath[:slash]
+				}
+				dirSizes[topDir] += info.Size()
+			}
+			e.info = info
+			filtered = append(filtered, e)
+		}
+		entries = filtered
+		if totalBytes > maxBytes {
+			return nil, fmt.Errorf("repo exceeds max_repo_mb (%d MB); add heavy directories to .aguardignore (top dirs: %s)", opts.MaxRepoMB, formatTopDirs(dirSizes))
+		}
 	}
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].relPath < entries[j].relPath })
@@ -790,6 +849,26 @@ func formatTopDirs(dirSizes map[string]int64) string {
 	parts := make([]string, 0, len(items))
 	for _, it := range items {
 		parts = append(parts, fmt.Sprintf("%s=%dMB", it.dir, it.size/(1024*1024)))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func formatTopDirCounts(dirCounts map[string]int) string {
+	type kv struct {
+		dir   string
+		count int
+	}
+	items := make([]kv, 0, len(dirCounts))
+	for k, v := range dirCounts {
+		items = append(items, kv{k, v})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].count > items[j].count })
+	if len(items) > 5 {
+		items = items[:5]
+	}
+	parts := make([]string, 0, len(items))
+	for _, it := range items {
+		parts = append(parts, fmt.Sprintf("%s=%dfiles", it.dir, it.count))
 	}
 	return strings.Join(parts, ", ")
 }
