@@ -1,13 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import {
-  mockAuditEvents,
-  mockCliStatus,
-  mockConfigurePreview,
-  mockDetectReport,
-  mockDiffText,
-  mockSnapshots,
-  mockSpend,
-} from './mock';
 import type {
   AuditEventRow,
   CliInstallStatus,
@@ -19,15 +10,32 @@ import type {
   SpendSummary,
 } from './types';
 
+type MockModule = typeof import('./mock');
+
 function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-let mockState: DetectReport = structuredClone(mockDetectReport);
+let mockModPromise: Promise<MockModule> | null = null;
+let mockState: DetectReport | null = null;
 let mockProxy: ProxyStatus = { running: true, port: 18080, base_url: 'http://127.0.0.1:18080' };
 
+async function loadMock(): Promise<{ mod: MockModule; state: DetectReport }> {
+  if (!mockModPromise) {
+    mockModPromise = import('./mock');
+  }
+  const mod = await mockModPromise;
+  if (!mockState) {
+    mockState = structuredClone(mod.mockDetectReport);
+  }
+  return { mod, state: mockState };
+}
+
 export async function harnessDetect(port = 18080): Promise<DetectReport> {
-  if (!inTauri()) return structuredClone(mockState);
+  if (!inTauri()) {
+    const { state } = await loadMock();
+    return structuredClone(state);
+  }
   return invoke<DetectReport>('harness_detect', { port });
 }
 
@@ -39,12 +47,13 @@ export async function harnessConfigure(
   port = 18080,
 ): Promise<ConfigureReport> {
   if (!inTauri()) {
-    const targets = allDetected ? mockState.harnesses.filter((h) => h.installed).map((h) => h.id) : ids;
-    const rep = mockConfigurePreview(targets, dryRun, uninstall);
+    const { mod, state } = await loadMock();
+    const targets = allDetected ? state.harnesses.filter((h) => h.installed).map((h) => h.id) : ids;
+    const rep = mod.mockConfigurePreview(targets, dryRun, uninstall);
     if (!dryRun) {
       mockState = {
-        ...mockState,
-        harnesses: mockState.harnesses.map((h) =>
+        ...state,
+        harnesses: state.harnesses.map((h) =>
           targets.includes(h.id) && h.installed
             ? { ...h, status: uninstall ? 'not_configured' : 'configured' }
             : h,
@@ -99,7 +108,7 @@ export async function stopProxy(): Promise<ProxyStatus> {
 }
 
 export async function getSpend(): Promise<SpendSummary> {
-  if (!inTauri()) return mockSpend;
+  if (!inTauri()) return (await loadMock()).mod.mockSpend;
   const fallback: SpendSummary = {
     session_usd: 0,
     session_cap_usd: 10,
@@ -153,7 +162,7 @@ export async function getSpend(): Promise<SpendSummary> {
 }
 
 export async function getHistory(): Promise<SnapshotItem[]> {
-  if (!inTauri()) return mockSnapshots;
+  if (!inTauri()) return (await loadMock()).mod.mockSnapshots;
   try {
     const raw = await invoke<Record<string, unknown>>('get_history', { limit: 25 });
     const list = (raw.snapshots ?? raw.items ?? []) as Record<string, unknown>[];
@@ -172,7 +181,7 @@ export async function getHistory(): Promise<SnapshotItem[]> {
 }
 
 export async function getSnapshotDiff(snapshotId: string, repo?: string): Promise<string> {
-  if (!inTauri()) return mockDiffText;
+  if (!inTauri()) return (await loadMock()).mod.mockDiffText;
   try {
     const raw = await invoke<Record<string, unknown>>('get_snapshot_diff', { snapshotId, repo });
     if (typeof raw.diff === 'string' && raw.diff.trim() !== '') return raw.diff;
@@ -208,7 +217,7 @@ export async function runUndo(
 }
 
 export async function getAuditEvents(): Promise<AuditEventRow[]> {
-  if (!inTauri()) return mockAuditEvents;
+  if (!inTauri()) return (await loadMock()).mod.mockAuditEvents;
   try {
     const rows = await invoke<Record<string, unknown>[]>('get_logs', { errorsOnly: false });
     return rows.slice(0, 12).map((r) => {
@@ -247,11 +256,11 @@ export async function runDoctor(): Promise<DoctorReport> {
 }
 
 export async function getCliStatus(): Promise<CliInstallStatus> {
-  if (!inTauri()) return mockCliStatus;
+  if (!inTauri()) return (await loadMock()).mod.mockCliStatus;
   return invoke<CliInstallStatus>('get_cli_install_status');
 }
 
 export async function installCliSymlink(): Promise<CliInstallStatus> {
-  if (!inTauri()) return { ...mockCliStatus, installed: true, in_path: true };
+  if (!inTauri()) return { ...(await loadMock()).mod.mockCliStatus, installed: true, in_path: true };
   return invoke<CliInstallStatus>('install_cli_symlink');
 }
