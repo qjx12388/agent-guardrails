@@ -1,0 +1,75 @@
+name: Scheduled Ops Monitor
+
+on:
+  schedule:
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ops-monitor
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Go vet & race test suite
+        run: go vet ./... && go test -race -count=1 ./...
+
+      - name: Go vulnerability check (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - name: Audit production npm dependencies
+        run: |
+          (cd apps/desktop && npm audit --omit=dev --audit-level=high)
+          (cd editors/vscode-aguard && npm audit --omit=dev --audit-level=high)
+
+      - name: Probe live GitHub Pages & latest release SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://qjx12388.github.io/agent-guardrails/ | grep -qi "AgentGuardrails"
+          SUMS_URL=$(gh release view -R "$REPO" --json assets --jq '.assets[] | select(.name == "SHA256SUMS.txt") | .url')
+          test -n "$SUMS_URL"
+          curl -fsSIL "$SUMS_URL" > /dev/null
+          echo "OK: GitHub Pages and SHA256SUMS.txt reachable"
+
+      - name: Sync self-healing incident issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE="[Ops] Scheduled Health Check Failed"
+          EXISTING=$(gh issue list -R "$REPO" --label ops --state open --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1 || true)
+          if [ "$JOB_STATUS" != "success" ]; then
+            if [ -n "$EXISTING" ]; then
+              gh issue comment "$EXISTING" -R "$REPO" --body "Scheduled health check failed again: $RUN_URL"
+            else
+              gh issue create -R "$REPO" --title "$TITLE" --label ops --body "Automated daily health monitor detected a failure.\n\n- Run: $RUN_URL\n- This issue will auto-close once the scheduled monitor passes again."
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" -R "$REPO" --body "Recovered: scheduled health check passed ($RUN_URL). Auto-closing."
+            gh issue close "$EXISTING" -R "$REPO"
+          fi
