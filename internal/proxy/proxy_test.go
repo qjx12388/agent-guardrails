@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -235,5 +236,78 @@ func TestProxyDNSRebindingHostValidation(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("Host %q: got status %d, want 200 (body=%s)", good, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestProxyGzipResponseUsageExtraction(t *testing.T) {
+	var gzPayload bytes.Buffer
+	zw := gzip.NewWriter(&gzPayload)
+	_, _ = zw.Write([]byte(`{"id":"msg_gz","model":"claude-sonnet-4","usage":{"input_tokens":42,"output_tokens":18}}`))
+	_ = zw.Close()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(gzPayload.Bytes())
+	}))
+	defer upstream.Close()
+
+	home := t.TempDir()
+	st, err := store.Open(filepath.Join(home, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	logger, err := diagnostics.Open(filepath.Join(home, "logs"), "s_gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logger.Close()
+	tbl, err := pricing.LoadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.CreateSession(store.Session{
+		ID: "s_gz", RepoHash: "rh", RepoPath: home, CommandName: "test",
+		MaxPromptND: 10 * pricing.NanoPerUSD, MaxSessionND: 10 * pricing.NanoPerUSD, MaxDayND: 10 * pricing.NanoPerUSD,
+	})
+	brk := breaker.New(breaker.Options{
+		SessionID: "s_gz", Store: st, Pricing: tbl, Logger: logger,
+		MaxPromptND: 10 * pricing.NanoPerUSD, MaxSessionND: 10 * pricing.NanoPerUSD, MaxDayND: 10 * pricing.NanoPerUSD,
+		LoopDetect: false,
+	})
+	srv, err := New(Options{
+		Host: "127.0.0.1", Port: 0, SessionID: "s_gz", Store: st, Pricing: tbl, Breaker: brk, Logger: logger,
+		AnthropicUpstream: upstream.URL, RecordPrompts: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close(context.Background())
+
+	req, _ := http.NewRequest(http.MethodPost, srv.BaseURL()+"/anthropic/v1/messages", strings.NewReader(`{"model":"claude-sonnet-4","messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !bytes.Equal(body, gzPayload.Bytes()) {
+		t.Fatalf("expected original gzip bytes forwarded untouched")
+	}
+	_ = srv.Close(context.Background())
+	// Verify usage tokens were extracted from the decoded gzip body.
+	calls, err := st.ListAPICalls(store.SpendFilter{SessionID: "s_gz"})
+	if err != nil {
+		t.Fatalf("ListAPICalls: %v", err)
+	}
+	if len(calls) != 1 || calls[0].InputTokens != 42 || calls[0].OutputTokens != 18 {
+		t.Fatalf("got calls %+v, want 1 call with (42, 18)", calls)
 	}
 }

@@ -338,7 +338,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if n > 0 {
 			chunk := buf[:n]
 			if decodeGzip {
-				_, _ = gzBuf.Write(chunk)
+				if rem := maxRequestBodyBytes - gzBuf.Len(); rem > 0 {
+					if len(chunk) > rem {
+						_, _ = gzBuf.Write(chunk[:rem])
+					} else {
+						_, _ = gzBuf.Write(chunk)
+					}
+				}
 			} else {
 				acc.Feed(chunk)
 			}
