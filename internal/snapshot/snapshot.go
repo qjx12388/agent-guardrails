@@ -178,13 +178,23 @@ func Create(opts Options) (*Result, error) {
 	backend, storagePath, warnings := SelectBackend(repoRoot, opts.HomeDir, opts.RequestedCoW, repoHash, snapID)
 	workers := resolveWorkers(opts.Workers)
 
-	var cache map[string]store.StatCacheEntry
+	var (
+		cache       map[string]store.StatCacheEntry
+		cacheErr    error
+		cacheDone   chan struct{}
+		cacheJoined bool
+	)
 	if !opts.NoStatCache && opts.Store != nil {
-		if loaded, err := opts.Store.LoadStatCache(repoHash); err == nil {
-			cache = loaded
-		} else {
-			warnings = append(warnings, fmt.Sprintf("snapshot_warn: failed to load stat_cache (%v); hashing all files", err))
-		}
+		cacheDone = make(chan struct{})
+		go func() {
+			defer close(cacheDone)
+			cache, cacheErr = opts.Store.LoadStatCache(repoHash)
+		}()
+		defer func() {
+			if !cacheJoined {
+				<-cacheDone
+			}
+		}()
 	}
 
 	includeDefaults := true
@@ -261,7 +271,7 @@ func Create(opts Options) (*Result, error) {
 		relSlash := filepath.ToSlash(rel)
 		ft := d.Type()
 		isDir := ft.IsDir()
-		if matcher.IsExcluded(relSlash, isDir) {
+		if matcher.IsExcludedDirect(relSlash, isDir) {
 			markAncestorsDirty(relSlash)
 			if isDir {
 				return fs.SkipDir
@@ -298,7 +308,13 @@ func Create(opts Options) (*Result, error) {
 	}
 
 	if len(entries) > 0 {
-		statWorkers := workers
+		statWorkers := workers * 2
+		if statWorkers < 8 {
+			statWorkers = 8
+		}
+		if statWorkers > 16 {
+			statWorkers = 16
+		}
 		if statWorkers > len(entries) {
 			statWorkers = len(entries)
 		}
@@ -460,6 +476,15 @@ func Create(opts Options) (*Result, error) {
 	results := make([]workResult, len(entries))
 	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	racyCutoffNS := snapshotStartNS - int64(RacyStatWindow)
+
+	if cacheDone != nil {
+		<-cacheDone
+		cacheJoined = true
+		if cacheErr != nil {
+			warnings = append(warnings, fmt.Sprintf("snapshot_warn: failed to load stat_cache (%v); hashing all files", cacheErr))
+			cache = nil
+		}
+	}
 
 	var (
 		nextIdx     atomic.Int64

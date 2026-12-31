@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const snapshotBatchSize = 100
+const snapshotBatchSize = 500
 
 // StatCacheEntry stores file stat metadata and cached SHA-256 digest (schema v3).
 type StatCacheEntry struct {
@@ -68,20 +68,21 @@ func (s *Store) RecordPricingVersionVerified(version, effectiveDate, sourcePath 
 // LoadStatCache loads all cached stat entries for repoHash keyed by rel_path.
 func (s *Store) LoadStatCache(repoHash string) (map[string]StatCacheEntry, error) {
 	rows, err := s.db.Query(
-		`SELECT repo_hash, rel_path, dev, ino, size_bytes, mtime_unix_ns, mode, sha256, updated_at
+		`SELECT rel_path, dev, ino, size_bytes, mtime_unix_ns, mode, sha256, updated_at
 		 FROM stat_cache WHERE repo_hash = ?`, repoHash,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make(map[string]StatCacheEntry)
+	out := make(map[string]StatCacheEntry, 1024)
 	for rows.Next() {
 		var e StatCacheEntry
 		var dev, ino, mode int64
-		if err := rows.Scan(&e.RepoHash, &e.RelPath, &dev, &ino, &e.SizeBytes, &e.MtimeUnixNS, &mode, &e.SHA256, &e.UpdatedAt); err != nil {
+		if err := rows.Scan(&e.RelPath, &dev, &ino, &e.SizeBytes, &e.MtimeUnixNS, &mode, &e.SHA256, &e.UpdatedAt); err != nil {
 			return nil, err
 		}
+		e.RepoHash = repoHash
 		e.Dev = uint64(dev)
 		e.Ino = uint64(ino)
 		e.Mode = uint32(mode)

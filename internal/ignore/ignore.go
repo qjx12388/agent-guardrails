@@ -44,11 +44,18 @@ type rule struct {
 	dirOnly  bool
 	anchored bool
 	hasSlash bool
+	hasMeta  bool
 }
 
 // Matcher evaluates gitignore-style patterns against slash-separated relative paths.
 type Matcher struct {
-	rules []rule
+	rules          []rule
+	globRules      []rule
+	literalBase    map[string]struct{}
+	literalBaseDir map[string]struct{}
+	literalPath    map[string]struct{}
+	literalPathDir map[string]struct{}
+	hasNegate      bool
 }
 
 // New builds a Matcher from pattern lines (comments starting with # ignored).
@@ -116,8 +123,91 @@ func (m *Matcher) Add(raw string) {
 		return
 	}
 	r.hasSlash = strings.Contains(trimmed, "/")
+	r.hasMeta = strings.ContainsAny(trimmed, "*?[")
 	r.pattern = trimmed
 	m.rules = append(m.rules, r)
+	if r.negate {
+		m.hasNegate = true
+		return
+	}
+	if !r.hasMeta {
+		if r.anchored || r.hasSlash {
+			if r.dirOnly {
+				if m.literalPathDir == nil {
+					m.literalPathDir = make(map[string]struct{})
+				}
+				m.literalPathDir[r.pattern] = struct{}{}
+			} else {
+				if m.literalPath == nil {
+					m.literalPath = make(map[string]struct{})
+				}
+				m.literalPath[r.pattern] = struct{}{}
+			}
+		} else if r.dirOnly {
+			if m.literalBaseDir == nil {
+				m.literalBaseDir = make(map[string]struct{})
+			}
+			m.literalBaseDir[r.pattern] = struct{}{}
+		} else {
+			if m.literalBase == nil {
+				m.literalBase = make(map[string]struct{})
+			}
+			m.literalBase[r.pattern] = struct{}{}
+		}
+		return
+	}
+	m.globRules = append(m.globRules, r)
+}
+
+// IsExcludedDirect evaluates rules against a slash-normalized relative path
+// without re-checking ancestor directories (for top-down WalkDir callers that
+// already prune excluded directories via fs.SkipDir).
+func (m *Matcher) IsExcludedDirect(relSlash string, isDir bool) bool {
+	if relSlash == "" || relSlash == "." {
+		return false
+	}
+	if m.hasNegate {
+		return m.matchesDirect(relSlash, isDir)
+	}
+	base := relSlash
+	if slash := strings.LastIndexByte(relSlash, '/'); slash >= 0 {
+		base = relSlash[slash+1:]
+	}
+	if m.literalBase != nil {
+		if _, ok := m.literalBase[base]; ok {
+			return true
+		}
+	}
+	if m.literalPath != nil {
+		if _, ok := m.literalPath[relSlash]; ok {
+			return true
+		}
+	}
+	if isDir {
+		if m.literalBaseDir != nil {
+			if _, ok := m.literalBaseDir[base]; ok {
+				return true
+			}
+		}
+		if m.literalPathDir != nil {
+			if _, ok := m.literalPathDir[relSlash]; ok {
+				return true
+			}
+		}
+	}
+	for _, r := range m.globRules {
+		if r.dirOnly && !isDir {
+			continue
+		}
+		target := base
+		if r.anchored || r.hasSlash {
+			target = relSlash
+		}
+		if matchGlob(r.pattern, target) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsExcluded reports whether relPath (slash-separated, relative to repo root)
@@ -149,15 +239,20 @@ func (m *Matcher) IsExcluded(relPath string, isDir bool) bool {
 
 func (m *Matcher) matchesDirect(p string, isDir bool) bool {
 	excluded := false
+	base := path.Base(p)
 	for _, r := range m.rules {
 		if r.dirOnly && !isDir {
 			continue
 		}
-		matched := false
+		target := base
 		if r.anchored || r.hasSlash {
-			matched = matchGlob(r.pattern, p)
+			target = p
+		}
+		matched := false
+		if !r.hasMeta {
+			matched = r.pattern == target
 		} else {
-			matched = matchGlob(r.pattern, path.Base(p))
+			matched = matchGlob(r.pattern, target)
 		}
 		if matched {
 			excluded = !r.negate
